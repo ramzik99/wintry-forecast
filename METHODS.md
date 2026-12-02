@@ -6,7 +6,7 @@ Wintry forecast diagnoses precipitation type at actual local terrain and display
 
 ## Data and time
 
-Calculations use sampled ECMWF profiles and liquid precipitation through the available 144-hour horizon. Map and point profile requests both use a one-hour sampling setting; the source may supply longer intervals. Source-run checks reject older/mismatched data. Forecast gaps stay missing, and a complete 24-hour total requires continuous known coverage.
+Calculations use sampled ECMWF profiles and liquid precipitation through the available 168-hour horizon. Map and point profile requests both use a one-hour sampling setting; the source may supply longer intervals. Source-run checks reject older/mismatched data. Forecast gaps stay missing, and a complete 24-hour total requires continuous known coverage.
 
 Internally, precipitation amounts are three-hour-equivalent liquid millimetres. For an overlap of dt hours, liquid input is P3 × dt / 3; rate displays divide P3 by three. Positive traces are wet. Zero is dry; missing or invalid values are not dry.
 
