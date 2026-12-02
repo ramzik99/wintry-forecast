@@ -214,7 +214,7 @@
     copied = false;
     try {
       const pointPromise = getPointForecastData('ecmwf', { lat, lon, step: 1 } as any).catch((e: any) => ({ __error: String(e) } as any));
-      const meteogramPromise = getMeteogramForecastData('ecmwf', { lat, lon, step: 1, days: 6 } as any).catch((e: any) => ({ __error: String(e) } as any));
+      const meteogramPromise = getMeteogramForecastData('ecmwf', { lat, lon, step: 1, days: 7 } as any).catch((e: any) => ({ __error: String(e) } as any));
       const [pointPayload, meteogramPayload, elevation, interpolatorText] = await Promise.all([
         pointPromise,
         meteogramPromise,
