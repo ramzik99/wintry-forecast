@@ -19,7 +19,7 @@ Hover or touch the forecast graph to inspect it; tap to select that time on Wind
 - **Sounding:** temperature, dew point and wet bulb, stopping at an interpolated actual-terrain boundary. The count distinguishes all supplied pressure levels from those above terrain.
 - **Diagonal hatching:** dry terrain above the estimated snowline; it is not a forecast of falling or accumulated snow.
 
-The plugin selects Windy’s precipitation-type layer on opening to use its forecast timeline. While **Shading** is active, Windy’s weather colours are covered. Turn off **Shading** to see the selected Windy weather layer. **Plugin calculations use ECMWF**, regardless of the model selected for Windy’s underlying layer. Both map and point requests use the same one-hour sampling setting; available source intervals can be longer. The horizon is the available **144 hours**. Valid times use your device timezone; ECMWF cycle labels use UTC.
+The plugin selects Windy’s precipitation-type layer on opening to use its forecast timeline. While **Shading** is active, Windy’s weather colours are covered. Turn off **Shading** to see the selected Windy weather layer. **Plugin calculations use ECMWF**, regardless of the model selected for Windy’s underlying layer. Both map and point requests use the same one-hour sampling setting; available source intervals can be longer. The horizon is the available **168 hours** (subject to source availability). Valid times use your device timezone; ECMWF cycle labels use UTC.
 
 ## Save and share
 
