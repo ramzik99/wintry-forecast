@@ -7,7 +7,7 @@ export function supportedIntervalEnd(times: number[], index: number, sourcePerio
   const represented = forecastIntervalHours(times, index);
   const source = Array.isArray(sourcePeriods) ? sourcePeriods[index] : represented;
   if (typeof source !== 'number' || !Number.isFinite(source) || source <= 0 || source > 3) return times[index];
-  return Math.min(times[0] + 144 * HOUR_MS, times[index] + Math.min(represented, source) * HOUR_MS);
+  return Math.min(times[0] + 168 * HOUR_MS, times[index] + Math.min(represented, source) * HOUR_MS);
 }
 
 export interface ForecastSlice { index: number; from: number; to: number; hours: number }
