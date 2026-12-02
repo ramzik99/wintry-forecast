@@ -75,7 +75,7 @@ function collectPrecipFields(value: unknown, out: Record<string, unknown>, depth
 export async function loadSelectedPrecipFields(
   lat: number,
   lon: number,
-  days = 7,
+  days = 6,
   model: SnowForecastModel = 'ecmwf',
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {

@@ -22,7 +22,7 @@ const {nextWintryEvent}=await import(url('eventOutlook'));
 const h=3600000;
 const phase=(key='snow',tw=-5)=>({key,surfaceWetBulbC:tw,meltingDegreeMetres:700});
 const fixture=(step=3)=>{
-  const times=Array.from({length:168/step+1},(_,i)=>i*step*h),n=times.length;
+  const times=Array.from({length:144/step+1},(_,i)=>i*step*h),n=times.length;
   return {times,forecast:{__precipMm3h:Array(n).fill(6),__precipPeriodsH:Array(n).fill(step),
     'temp-850h':Array(n).fill(-5),'dewpoint-850h':Array(n).fill(-5),'gh-850h':Array(n).fill(1000),
     'temp-700h':Array(n).fill(-10),'dewpoint-700h':Array(n).fill(-10),'gh-700h':Array(n).fill(3000)}};
@@ -53,7 +53,7 @@ test('new snow + previous SWE equals remaining SWE + melt, without negative wate
 
 test('hourly versus three-hourly snow integration conserves gross snowfall and remaining layer',()=>{
   const a=buildSnowForecast(fixture(1),1000),b=buildSnowForecast(fixture(3),1000);
-  for(const start of [0,1.5*h,144*h]){
+  for(const start of [0,1.5*h,120*h]){
     const x=snowForecastWindow(a,start,start+24*h),y=snowForecastWindow(b,start,start+24*h);
     assert.equal(x.complete,true);assert.equal(y.complete,true);
     close(x.snowfallCm,72);close(x.snowfallCm,y.snowfallCm);
@@ -62,7 +62,7 @@ test('hourly versus three-hourly snow integration conserves gross snowfall and r
   const series=buildSnowForecast(fixture(),1000);
   close(snowfallAtTime(series,1.5*h),4.5);close(snowfallAtTime(series,3*h),9);
   assert.equal(snowfallAtTime(series,-1),null);
-  assert.equal(snowForecastWindow(series,145*h,169*h).complete,false);
+  assert.equal(snowForecastWindow(series,121*h,145*h).complete,false);
 });
 
 test('snowfall total stays cumulative through warm dry weather; remaining new layer can melt',()=>{

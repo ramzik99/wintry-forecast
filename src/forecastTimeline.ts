@@ -15,11 +15,11 @@ export function buildForecastTimes(data: Record<string, unknown>, refTime: numbe
     if (!Number.isFinite(time) || (i > 0 && time <= times[i - 1])) return [];
     times.push(time);
   }
-  return times.filter(time => time <= times[0] + 168 * HOUR);
+  return times.filter(time => time <= times[0] + 144 * HOUR);
 }
 
 export function intervalEnd(times: number[], index: number): number {
-  return Math.min(times[0] + 168 * HOUR, times[index] + forecastIntervalHours(times, index) * HOUR);
+  return Math.min(times[0] + 144 * HOUR, times[index] + forecastIntervalHours(times, index) * HOUR);
 }
 
 /** A total for a requested window requires continuous, known intervals. */

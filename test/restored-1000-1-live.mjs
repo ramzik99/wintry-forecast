@@ -17,14 +17,14 @@ let page;
 try{
  for(const mobile of [false,true]){
   page=await browser.newPage(mobile?{timezoneId:'Asia/Amman',viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,userAgent:'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36'}:{timezoneId:'Asia/Amman',viewport:{width:1365,height:1000}});
-  page.on('console',msg=>{if(msg.text().startsWith('ECMWF profile horizon'))console.log(msg.text());});
+  page.on('console',msg=>{if(msg.text().startsWith('Plugin ECMWF profile horizon'))console.log(msg.text());});
   await page.goto('https://www.windy.com/',{waitUntil:'domcontentloaded',timeout:60000});
   await page.waitForFunction(()=>window.W?.map?.map?.maplibreMap&&window.W?.fetch?.getMeteogramForecastData,null,{timeout:60000});
   await page.evaluate(async url=>{
    W.store.set('particlesAnim','off');W.map.map.setView([46.5,10],8,{animate:false});
    const {buildForecastTimes}=await import(url),r=await W.fetch.getMeteogramForecastData('ecmwf',{lat:46.5,lon:10,step:3});
    const times=buildForecastTimes(r.data.data,Date.parse(r.data.header.refTime));window.coreForecastStart=times[0];
-   console.log('ECMWF profile horizon',JSON.stringify({samples:times.length,first:new Date(times[0]).toISOString(),last:new Date(times.at(-1)).toISOString(),hours:(times.at(-1)-times[0])/3600000}));
+   console.log('Plugin ECMWF profile horizon',JSON.stringify({samples:times.length,first:new Date(times[0]).toISOString(),last:new Date(times.at(-1)).toISOString(),hours:(times.at(-1)-times[0])/3600000}));
    W.store.set('timestamp',times.find(t=>t>=Date.now())??times[0]);
   },timelineURL);
   await page.evaluate(async url=>{
@@ -49,16 +49,17 @@ try{
   const openForecast=page.locator('.point-tools button').filter({hasText:'Forecast'});
   if(mobile)await openForecast.tap();else await openForecast.click();
   const chart=page.getByRole('dialog',{name:'Wintry forecast graph'});
-  await chart.getByRole('img',{name:'Terrain-aware wintry forecast through 168 hours'}).waitFor();
+  await chart.getByRole('img',{name:'Terrain-aware wintry forecast through 144 hours'}).waitFor();
   assert.ok(!/limited atmospheric|unresolved|type uncertain|snowfall|remaining layer|wintry period|terrain flow/i.test(await chart.innerText()));
+  assert.equal(await chart.locator('.timeline-tick').last().textContent(), '+144 h');
   assert.ok(await chart.locator('.snowline-line').count()===1);
   assert.ok(await chart.locator('.phase-base').count()===1);
   assert.ok((await chart.locator('.snowline-line').getAttribute('d')).trim().length>0);
   assert.ok(!/limited atmospheric|unresolved|type uncertain|snowfall|remaining layer|wintry period|terrain flow/i.test(await page.locator('.snowline-click-label').innerText()));
   assert.ok(/Snowline/i.test(await page.locator('.snowline-click-label').innerText()));
-  const plot=chart.getByRole('img',{name:'Terrain-aware wintry forecast through 168 hours'});
+  const plot=chart.getByRole('img',{name:'Terrain-aware wintry forecast through 144 hours'});
   const rect=await plot.boundingBox();
-  const inspect={x:rect.x+(42+306*12/168)/360*rect.width,y:rect.y+95/286*rect.height};
+  const inspect={x:rect.x+(42+306*12/144)/360*rect.width,y:rect.y+95/286*rect.height};
   if(mobile)await page.touchscreen.tap(inspect.x,inspect.y);else await page.mouse.click(inspect.x,inspect.y);
   await page.waitForFunction(()=>Math.abs(W.store.get('timestamp')-(coreForecastStart+12*3600000))<=3*3600000);
   const pointType=(await chart.locator('.current-type b').innerText()).trim();
