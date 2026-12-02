@@ -46,13 +46,13 @@ export function nextWintryEvent(
   point: any,
   terrainM: number | null,
   fromTime: number,
-  horizonHours = 168,
+  horizonHours = 144,
 ): WintryEventSummary | null {
   if (!point?.times?.length || terrainM === null || !Number.isFinite(terrainM)) return null;
 
   const times: number[] = point.times;
   const series = buildSnowForecast(point, terrainM);
-  const horizonEnd = Math.min(times[0] + 168 * 3600_000,
+  const horizonEnd = Math.min(times[0] + 144 * 3600_000,
     times.at(-1)! + forecastIntervalHours(times, times.length - 1) * 3600_000,
     fromTime + horizonHours * 3600_000);
   const qualifying: Array<{ index: number; time: number; precip: number; phase: TerrainPrecipType; liquidMm: number }> = [];

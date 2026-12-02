@@ -30,7 +30,7 @@ test('forecast axes accept supported units without shifting data after an invali
   assert.deepEqual(buildForecastTimes({hours:expected.map(t=>t/1000)},null),expected);
   for(const hours of [[0,null,6],[0,'',6],[0,6,3],[0,3,3]])assert.deepEqual(buildForecastTimes({hours},base),[]);
   assert.deepEqual(buildForecastTimes({hours:[0,3]},null),[]);
-  assert.deepEqual(buildForecastTimes({hours:[0,144,168,171]},base),[base,base+144*h,base+168*h]);
+  assert.deepEqual(buildForecastTimes({hours:[0,141,144,147]},base),[base,base+141*h,base+144*h]);
 });
 
 test('daily totals require the full requested window but ignore missing data outside it',()=>{
@@ -40,7 +40,7 @@ test('daily totals require the full requested window but ignore missing data out
   assert.equal(coversWindow(times,known,24*h,48*h),false);
   assert.equal(coversWindow([0,6*h],[true,true],0,9*h),false);
   assert.equal(coversWindow(times,known,140*h,164*h),false);
-  assert.equal(intervalEnd(times,48),147*h);
+  assert.equal(intervalEnd(times,48),144*h);
   assert.equal(intervalEnd([0,3*h],0),3*h);
 });
 
@@ -375,45 +375,45 @@ test('actual terrain clips underground layers and retains an interpolated surfac
   assert.equal(terrainProfile(raw,-400).points[0].heightM,-400);
 });
 
-test('day-seven outlook includes late snow and dry status detects missing coverage',()=>{
- const h=3600000,times=Array.from({length:58},(_,i)=>i*3*h);
+test('day-six outlook includes late snow and dry status detects missing coverage',()=>{
+ const h=3600000,times=Array.from({length:50},(_,i)=>i*3*h);
  const p={times,forecast:{}};
  for(const [key,values] of Object.entries(snowEventPoint().forecast))p.forecast[key]=times.map(()=>values[0]);
- p.forecast.__precipMm3h=times.map(t=>t>=150*h&&t<168*h?6:0);
+ p.forecast.__precipMm3h=times.map(t=>t>=126*h?6:0);
  const event=nextWintryEvent(p,1000,0);
- assert.equal(event.startTime,150*h);assert.equal(event.endTime,168*h);
+ assert.equal(event.startTime,126*h);assert.equal(event.endTime,144*h);
  assert.ok(event.newSnowCm>0);
- assert.equal(nextWintryEvent(p,1000,168*h),null);
+ assert.equal(nextWintryEvent(p,1000,144*h),null);
  p.forecast.__precipMm3h.fill(0);
- assert.equal(noEventMessage(p,1000,150*h),'No wintry precipitation in the available forecast');
- p.forecast.__precipMm3h[52]=null;
- assert.equal(noEventMessage(p,1000,150*h),'No wintry precipitation for 6 h');
- assert.equal(noEventMessage(p,1000,168*h),'Outside available forecast');
+ assert.equal(noEventMessage(p,1000,126*h),'No wintry precipitation in the available forecast');
+ p.forecast.__precipMm3h[44]=null;
+ assert.equal(noEventMessage(p,1000,126*h),'No wintry precipitation for 6 h');
+ assert.equal(noEventMessage(p,1000,144*h),'Outside available forecast');
 });
 
-test('terrain crossing finds day-seven changes and excludes changes after 168 hours',()=>{
- const h=3600000,times=Array.from({length:58},(_,i)=>i*3*h);
+test('terrain crossing finds day-six changes and excludes changes after 144 hours',()=>{
+ const h=3600000,times=Array.from({length:50},(_,i)=>i*3*h);
  const fixture=change=>({times,forecast:{
   'temp-850h':times.map(t=>t>=change*h?-2:2),'dewpoint-850h':times.map(t=>t>=change*h?-2:2),'gh-850h':times.map(()=>1000),
   'temp-700h':times.map(()=>-4),'dewpoint-700h':times.map(()=>-4),'gh-700h':times.map(()=>2000)}});
- assert.equal(terrainCrossingState(fixture(153),800,144*h).direction,'below');
- assert.equal(terrainCrossingState(fixture(171),800,144*h).crossingTime,null);
+ assert.equal(terrainCrossingState(fixture(129),800,120*h).direction,'below');
+ assert.equal(terrainCrossingState(fixture(147),800,120*h).crossingTime,null);
 });
 
-test('full seventh day requires continuous source support and stops at 168 hours',()=>{
- const h=3600000,times=Array.from({length:58},(_,i)=>i*3*h),known=times.map(()=>true);
- assert.equal(coversWindow(times,known,144*h,168*h),true);
- assert.equal(coversWindow(times,known,145*h,169*h),false);
- assert.equal(intervalEnd(times,56),168*h);
- known[52]=false;assert.equal(coversWindow(times,known,144*h,168*h),false);
+test('full sixth day requires continuous source support and stops at 144 hours',()=>{
+ const h=3600000,times=Array.from({length:50},(_,i)=>i*3*h),known=times.map(()=>true);
+ assert.equal(coversWindow(times,known,120*h,144*h),true);
+ assert.equal(coversWindow(times,known,121*h,145*h),false);
+ assert.equal(intervalEnd(times,48),144*h);
+ known[44]=false;assert.equal(coversWindow(times,known,120*h,144*h),false);
 });
 
-test('supplemental ECMWF requests default to seven days and retain caller overrides',async()=>{
+test('supplemental ECMWF requests default to six days and retain caller overrides',async()=>{
  const calls=[];globalThis.wintryPointFetch=async(...args)=>{calls.push(args);return {data:{data:{}}};};
  try{
   const {loadSelectedPrecipFields}=await import(moduleUrl('selectedPrecip',[["import { getPointForecastData } from '@windy/fetch';",'const getPointForecastData=(...args)=>globalThis.wintryPointFetch(...args);']]));
   await loadSelectedPrecipFields(31.95,35.93);
-  assert.equal(calls[0][0],'ecmwf');assert.equal(calls[0][1].days,7);assert.equal(calls[0][1].step,3);
+  assert.equal(calls[0][0],'ecmwf');assert.equal(calls[0][1].days,6);assert.equal(calls[0][1].step,3);
   await loadSelectedPrecipFields(31.95,35.93,4);assert.equal(calls[1][1].days,4);
  }finally{delete globalThis.wintryPointFetch;}
 });

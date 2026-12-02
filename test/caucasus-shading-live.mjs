@@ -64,7 +64,7 @@ async function run(name,url,location=[43.05,44.0],zoom=8){
   await page.locator('.point-tools').waitFor({timeout:45000});
   await page.locator('.point-tools button').filter({hasText:'Forecast'}).click();
   const chart=page.getByRole('dialog',{name:'Wintry forecast graph'});
-  await chart.getByRole('img',{name:`Terrain-aware wintry forecast through ${name==='fixed'?168:144} hours`}).waitFor();
+  await chart.getByRole('img',{name:'Terrain-aware wintry forecast through 144 hours'}).waitFor();
   results[name][warm?'repeatForecastMs':'pointForecastMs']=Date.now()-started;
   await chart.getByRole('button',{name:'Close graph',exact:true}).click();
   await chart.waitFor({state:'detached'});

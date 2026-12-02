@@ -64,7 +64,7 @@ export function terrainCrossingState(point: any, terrainM: number | null, target
   let previousValue = current;
 
   for (let i = startIndex + 1; i < point.times.length; i++) {
-    if (point.times[i] > point.times[0] + 168 * 3600_000) break;
+    if (point.times[i] > point.times[0] + 144 * 3600_000) break;
     if (point.times[i] - point.times[previousIndex] > 3 * 3600_000) return unresolved;
     const value = snowlineAt(point, i, terrainM);
     if (value === null) return unresolved;
