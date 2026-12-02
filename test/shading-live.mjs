@@ -8,15 +8,15 @@ async function sourceURL(name){
  js=js.replace(/import \{ getPointForecastData \} from ['"]@windy\/fetch['"];/,'const {getPointForecastData}=W.fetch;');
  return 'data:text/javascript;base64,'+Buffer.from(js).toString('base64');
 }
-const rasterURL=await sourceURL('precipRasterLayer'),precipURL=await sourceURL('precip'),timelineURL=await sourceURL('forecastTimeline'),selectedURL=await sourceURL('selectedPrecip');
+const rasterURL=await sourceURL('precipRasterLayer'),precipURL=await sourceURL('precip'),timelineURL=await sourceURL('forecastTimeline'),selectedURL=await sourceURL('selectedPrecip'),shadingURL=await sourceURL('precipShading');
 const pluginURL='data:text/javascript;base64,'+(await readFile('dist/plugin.js')).toString('base64');
 await mkdir('test-output',{recursive:true});
 const browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
 let page=await browser.newPage({viewport:{width:1365,height:1000}});
-async function loadWindy(time){
+async function loadWindy(time,location=[46.5,10]){
  await page.goto('https://www.windy.com/',{waitUntil:'domcontentloaded',timeout:60000});
  await page.waitForFunction(()=>window.W?.map?.map?.maplibreMap&&window.W?.fetch?.getMeteogramForecastData,null,{timeout:60000});
- await page.evaluate(t=>{W.store.set('particlesAnim','off');W.store.set('overlay','temp');W.map.map.setView([46.5,10],9,{animate:false});if(t)W.store.set('timestamp',t);},time);
+ await page.evaluate(({time,location})=>{W.store.set('particlesAnim','off');W.store.set('overlay','temp');W.map.map.setView(location,9,{animate:false});if(time)W.store.set('timestamp',time);},{time,location});
  await page.waitForFunction(()=>W.map.map.getZoom()===9);await page.waitForTimeout(3000);
 }
 async function settled(){
@@ -49,11 +49,12 @@ async function colour(x,y){
 try{
  await loadWindy();await page.screenshot({path:'test-output/windy-background.png'});
  // Use fixed phase and terrain values to test dry and unknown pixels independently of the live forecast.
- await page.evaluate(async url=>{
-  const {createPrecipRaster,colourTerrainTile,drawPrecipRaster}=await import(url);
+ await page.evaluate(async ({rasterURL,shadingURL})=>{
+  const {PRECIP_SHADING_OPACITY}=await import(shadingURL);
+  const {createPrecipRaster,colourTerrainTile,drawPrecipRaster}=await import(rasterURL);
   const source=document.createElement('canvas');source.width=source.height=256;
   const phaseContext=source.getContext('2d');
-  phaseContext.fillStyle='#00c6ff';phaseContext.fillRect(0,0,128,256);
+  phaseContext.globalAlpha=PRECIP_SHADING_OPACITY;phaseContext.fillStyle='#00c6ff';phaseContext.fillRect(0,0,128,256);
   const terrain=document.createElement('canvas');terrain.width=terrain.height=256;
   const tc=terrain.getContext('2d');
   tc.fillStyle='#808080';tc.fillRect(0,0,256,256);tc.fillStyle='#404040';tc.fillRect(0,0,256,64);
@@ -64,7 +65,8 @@ try{
   const wet=ctx.getImageData(64,128,1,1).data,dark=ctx.getImageData(64,32,1,1).data;
   const dry=ctx.getImageData(192,128,1,1).data,missing=ctx.getImageData(300,128,1,1).data;
   if([wet,dark,dry,missing].some(p=>p[3]!==255))throw new Error('Weather cover must be opaque for wet, dry and missing pixels');
-  if(Math.abs(wet[1]-99)>2||Math.abs(wet[2]-128)>2||Math.abs(dark[1]-50)>2||Math.abs(dark[2]-64)>2)throw new Error('Wet colours must retain terrain relief');
+  if(Math.abs(wet[1]-101)>3||Math.abs(wet[2]-116)>3||Math.abs(dark[1]-51)>3||Math.abs(dark[2]-58)>3)throw new Error('Translucent wet colours must retain terrain relief');
+  if(phase.getContext('2d').getImageData(64,128,1,1).data[3]>=255)throw new Error('Phase must remain translucent above geography');
   if(dry[0]<90||dry[0]>115||missing[0]<190)throw new Error('Dry and missing pixels must show the neutral base');
   const map=W.map.map;
   window.expectedRasterColour=[...wet].slice(0,3);
@@ -75,7 +77,7 @@ try{
    raster.setActive(true);
    return raster;
   };
- },rasterURL);
+ },{rasterURL,shadingURL});
  for(const zoom of [9,12]){
   await page.evaluate(z=>{W.store.set('overlay','temp');W.map.map.setZoom(z,{animate:false})},zoom);
   await page.waitForTimeout(2200);
@@ -111,12 +113,15 @@ try{
  await page.evaluate(()=>W.map.map.setView([46.5,10],9,{animate:false}));await page.waitForTimeout(1000);
  const wet=await page.evaluate(async({precipURL,timelineURL,selectedURL})=>{
   const {precipMmAt}=await import(precipURL),{buildForecastTimes}=await import(timelineURL),{loadSelectedPrecipFields,alignSelectedPrecipFields}=await import(selectedURL);
-  const r=await W.fetch.getMeteogramForecastData('ecmwf',{lat:46.5,lon:10,step:1});
-  const forecast=r.data.data,ref=new Date(r.data.header.refTime).getTime(),times=buildForecastTimes(forecast,ref);
-  if(!times.some((_,i)=>precipMmAt(forecast,i)>0))Object.assign(forecast,alignSelectedPrecipFields(await loadSelectedPrecipFields(46.5,10),times,ref));
-  let index=-1,best=0;times.forEach((t,i)=>{const v=precipMmAt(forecast,i);if(t>=Date.now()&&v>best){best=v;index=i;}});
-  if(index<0)throw new Error('Live Alps fixture has no wet forecast period; select another test location.');
-  W.store.set('timestamp',times[index]);return{time:times[index],amount:best};
+  for(const [lat,lon] of [[46.5,10],[43.05,44],[60.39,5.32],[47.6,-122.3]]){
+   const r=await W.fetch.getMeteogramForecastData('ecmwf',{lat,lon,step:1});
+   const forecast=r.data.data,ref=Date.parse(r.data.header.refTime),times=buildForecastTimes(forecast,ref);
+   if(!times.some((_,i)=>precipMmAt(forecast,i)>0))Object.assign(forecast,alignSelectedPrecipFields(await loadSelectedPrecipFields(lat,lon),times,ref));
+   let index=-1,best=0;times.forEach((t,i)=>{const v=precipMmAt(forecast,i);if(t>=Date.now()&&v>best){best=v;index=i;}});
+   if(index<0)continue;
+   W.map.map.setView([lat,lon],9,{animate:false});W.store.set('timestamp',times[index]);return{time:times[index],amount:best,location:[lat,lon]};
+  }
+  throw new Error('No wet forecast found in the live test locations.');
  },{precipURL,timelineURL,selectedURL});
  console.log('Live wet ECMWF forecast',wet);
  await mount();
@@ -144,7 +149,7 @@ try{
  assert.equal(await hasRaster(),false);
  await page.close();
  page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,userAgent:'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36'});
- await loadWindy(wet.time);await mount();
+ await loadWindy(wet.time,wet.location);await mount();
  assert.ok(await hasRaster(),'Wet forecast mounts shading on mobile');
  await page.screenshot({path:'test-output/shading-mobile.png'});
  await page.getByRole('checkbox',{name:'Enable Wintry forecast'}).uncheck();

@@ -183,7 +183,7 @@ function compileRasterProgram(gl: WebGL2RenderingContext, overOutdoorMap: boolea
         uniform sampler2D image;
         in vec2 uv;
         out vec4 colour;
-        void main() { colour = texture(image, uv) * ${overOutdoorMap ? '0.80' : '1.0'}; }`],
+        void main() { colour = texture(image, uv); }`],
     ] as const) {
       const shader = gl.createShader(type);
       if (!shader) throw new Error('Wintry raster shader unavailable');

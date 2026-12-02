@@ -15,7 +15,7 @@ export function conditionLabel(precip: number | null, phase: TerrainPrecipType |
 /** Absence of an event is only meaningful over intervals we could classify. */
 export function noEventMessage(point: ForecastPoint, terrainM: number | null, fromTime: number): string {
   if (!point?.times?.length || terrainM === null || !Number.isFinite(terrainM)) return 'Wintry outlook unavailable';
-  const end = Math.min(point.times[0] + 144 * 3600_000,
+  const end = Math.min(point.times[0] + 168 * 3600_000,
     point.times.at(-1)! + forecastIntervalHours(point.times, point.times.length - 1) * 3600_000);
   if (fromTime >= end) return 'Outside available forecast';
   let coveredUntil = fromTime;

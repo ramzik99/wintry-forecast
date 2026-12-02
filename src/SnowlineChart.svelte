@@ -17,7 +17,7 @@
   {#if tab === 'graph'}
   {#if chart}
     <div class="plot-wrap">
-      <svg bind:this={svgEl} viewBox="0 0 360 286" role="img" aria-label="Terrain-aware wintry forecast through 144 hours" on:pointermove={handlePointer} on:pointerdown={handlePointer} on:pointerleave={() => tooltip = null}>
+      <svg bind:this={svgEl} viewBox="0 0 360 286" role="img" aria-label="Terrain-aware wintry forecast through 168 hours" on:pointermove={handlePointer} on:pointerdown={handlePointer} on:pointerleave={() => tooltip = null}>
         <text x="42" y="11" class="section-label snowline-title">SNOWLINE <tspan>{units === 'imperial' ? 'ft' : 'm'}</tspan></text>
         <rect x="42" y="18" width="306" height="112" rx="8" class="plot-bg" />
         {#if chart.terrainY !== null}
@@ -68,8 +68,8 @@
         {/if}
         {#if tooltip}<line x1={tooltip.x} x2={tooltip.x} y1="18" y2="270" class="inspect-line" />{/if}
 
-        {#each [24,48,72,96,120,144] as hour}
-          <text x={42+306*hour/144} y="282" text-anchor={hour===144?'end':'middle'} class="axis timeline-tick">+{hour} h</text>
+        {#each [24,48,72,96,120,144,168] as hour}
+          <text x={42+306*hour/168} y="282" text-anchor={hour===168?'end':'middle'} class="axis timeline-tick">+{hour} h</text>
         {/each}
       </svg>
 
@@ -191,7 +191,7 @@
     const entries = samples.filter((v: any) => v.value !== null && Number.isFinite(v.value));
     const snow = entries.map((v: any) => Number(v.value)), scaleValues = terrain !== null && Number.isFinite(terrain) ? [...snow, terrain] : snow.length ? snow : [0];
     let min = Math.floor((Math.min(...scaleValues) - 150) / 100) * 100, max = Math.ceil((Math.max(...scaleValues) + 150) / 100) * 100; if (max - min < 600) { const mid = (min + max) / 2; min = Math.floor((mid - 300) / 100) * 100; max = Math.ceil((mid + 300) / 100) * 100; }
-    const left = 42, right = 348, top = 18, bottom = 130, t0 = p.times[0], t1 = t0 + 144 * 3600_000;
+    const left = 42, right = 348, top = 18, bottom = 130, t0 = p.times[0], t1 = t0 + 168 * 3600_000;
     const x = (t: number) => left + (t - t0) / Math.max(1, t1 - t0) * (right - left), y = (v: number) => bottom - (v - min) / Math.max(1, max - min) * (bottom - top);
     let connected=false;
     const points=samples.map((v:any,i:number)=>{if(i>0&&v.time-samples[i-1].time>3*3600_000)connected=false;if(v.value===null){connected=false;return ''}const command=connected?'L':'M';connected=true;return `${command}${x(v.time).toFixed(1)},${y(v.value).toFixed(1)}`}).join(' ');
@@ -200,7 +200,7 @@
     const currentValue = snowlineAt(p, currentIndex), currentTime = p.times[currentIndex];
     const currentTerrainDifference = currentValue !== null && terrain !== null ? Math.round((terrain - currentValue) / 10) * 10 : null;
     const precipValues = p.times.map((_: number, i: number) => precipMmAt(p.forecast, i)), validPrecip = precipValues.filter((v: number | null): v is number => v !== null && Number.isFinite(v)), precipMax = validPrecip.length ? Math.max(PRECIP_THRESHOLD_MM_H, ...validPrecip) : 0;
-    const spacing = p.times.length > 1 ? x(p.times[1])-x(p.times[0]) : 306*3/144, barWidth = Math.max(1.1, Math.min(4.5, spacing * .78));
+    const spacing = p.times.length > 1 ? x(p.times[1])-x(p.times[0]) : 306*3/168, barWidth = Math.max(1.1, Math.min(4.5, spacing * .78));
     const precipBars = precipValues.map((mm: number | null, i: number) => { const value = mm ?? 0, height = precipMax > 0 ? Math.min(30, value / precipMax * 30) : 0; return { x: Math.min(348-barWidth, x(p.times[i])), y: 188 - height, width: barWidth, height, mm: value }; }).filter((b: Bar,i:number) => b.height > .1 && p.times[i] < t1);
     const phases=p.times.map((_:number,i:number)=>phaseAt(p,terrain,i));
     const coverage=forecastCoverage(precipValues,phases,p.times);
@@ -223,7 +223,7 @@
     if (!svgEl || !chart || !point?.times?.length) return;
     const rect = svgEl.getBoundingClientRect(), vx = (event.clientX - rect.left) / rect.width * 360;
     if (vx < 42 || vx > 348) { tooltip = null; return; }
-    const t0 = point.times[0], t1 = t0 + 144 * 3600_000, hoverTime = t0 + (vx - 42) / 306 * (t1 - t0);
+    const t0 = point.times[0], t1 = t0 + 168 * 3600_000, hoverTime = t0 + (vx - 42) / 306 * (t1 - t0);
     const idx = forecastIntervalIndex(point.times, hoverTime);
     if(idx<0){tooltip=null;return}
     const time = point.times[idx], x = 42 + (time - t0) / (t1 - t0) * 306;
