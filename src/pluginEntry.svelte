@@ -103,8 +103,10 @@
     const limit = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
     try {
       const response: any = await getElevation(coordinate.lat, coordinate.lon, { abortSignal: limit });
-      return [response?.data, response?.data?.data, response?.value].find(value => typeof value === 'number' && Number.isFinite(value)) ?? null;
-    } catch { return null; }
+      const height = [response?.data, response?.data?.data, response?.value].find(value => typeof value === 'number' && Number.isFinite(value));
+      if (typeof height === 'number') return height;
+    } catch {}
+    return terrainSupport.elevationAt(coordinate, signal);
   }
 
   async function loadPoint() {

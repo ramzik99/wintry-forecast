@@ -64,8 +64,17 @@ export function createTerrainSupport(fetchProfile: (product: string, coordinate:
     return (x: number, y: number, lat: number, lon: number) => blendedOffset(columns, x, y, GRID_SIDE, dem.sample(lat, lon, demZoom));
   }
 
+  async function elevationAt({lat, lon}: {lat:number; lon:number}, signal: AbortSignal) {
+    if (signal.aborted || destroyed || Math.abs(lat) > 85) return null;
+    const zoom = 13;
+    const bounds = {south:lat-.0001,north:lat+.0001,west:lon-.0001,east:lon+.0001};
+    await dem.ensure(bounds, zoom, () => !signal.aborted && !destroyed, () => {}).catch(() => false);
+    return signal.aborted || destroyed ? null : dem.sample(lat, lon, zoom);
+  }
+
   return {
     prepare,
+    elevationAt,
     retry() { dem.retry(); profiles.clear(); },
     destroy() { destroyed = true; dem.destroy(); profiles.clear(); },
   };

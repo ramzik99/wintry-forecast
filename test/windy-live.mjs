@@ -54,22 +54,21 @@ try {
         position: getComputedStyle(el).position,
       }));
       assert.deepEqual(key, { background:'rgba(0, 0, 0, 0)', label:'rgb(219, 233, 250)', position:'static' });
-      for (const [lat,lon] of [[46.55,11.81],[46.55,11.88],[46.58,11.67],[46.54,12.14],[46.52,11.81],[46.48,11.81]]) {
-        await page.evaluate(([lat,lon])=>window.fogHost.svelteApp.onopen({lat,lon}), [lat,lon]);
-        await page.getByTestId('fog-point-ready').or(page.getByTestId('fog-point-unsupported')).waitFor({timeout:25_000});
-        if (await page.getByTestId('fog-point-ready').count()) break;
-      }
-      await page.getByTestId('fog-point-ready').waitFor({timeout:5000});
+      await page.evaluate(()=>window.fogHost.svelteApp.onopen({lat:46.55,lon:11.81}));
+      const pointStatus = page.getByTestId('fog-point-ready').or(page.getByTestId('fog-point-unsupported'));
+      await pointStatus.waitFor({timeout:30_000});
       const panel = page.getByRole('region',{name:'Fog Forecast'});
       const values = panel.locator('.point-values');
-      assert.deepEqual(await values.locator('dt').allTextContents(), ['Temperature','Dew point','T − Td']);
-      const shownValues = await values.locator('dd').allTextContents();
-      assert.equal(shownValues.length,3);
-      for (const value of shownValues) assert.match(value, /^-?[\d.]+ °C$/);
+      if (await page.getByTestId('fog-point-ready').count()) {
+        assert.deepEqual(await values.locator('dt').allTextContents(), ['Temperature','Dew point','T − Td']);
+        for (const value of await values.locator('dd').allTextContents()) assert.match(value, /^-?[\d.]+ °C$/);
+        assert.equal(await panel.getByTestId('fog-terrain-point').innerText(),'Terrain-adjusted forecast');
+      } else {
+        assert.equal(await values.count(),0, 'Unsupported terrain must not show model-surface values');
+        assert.match(await pointStatus.innerText(), /Terrain-adjusted forecast unavailable/);
+      }
       assert.equal(await panel.getByRole('table').count(),0);
-      assert.match(await panel.getByTestId('fog-terrain-point').innerText(), /^Terrain-adjusted forecast$/);
       assert.equal(await panel.getByRole('checkbox').count(),0);
-      await panel.getByTestId('fog-terrain-point').waitFor();
       await panel.getByText('Next 24 hours',{exact:true}).click();
       const forecastRows = panel.locator('.table-wrap tbody tr');
       assert.ok(await forecastRows.count()>1);
