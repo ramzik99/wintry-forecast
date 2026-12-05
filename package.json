@@ -1,31 +1,15 @@
 {
-  "name": "windy-plugin-snowline-map-100m",
-  "version": "1000.1.31",
-  "description": "Snowline contours and terrain-aware precipitation type, with point forecasts and soundings.",
-  "main": "dist/plugin.min.js",
+  "name": "windy-plugin-fog-forecast",
+  "version": "1.0.0",
+  "description": "Near-surface fog likelihood for Windy",
   "type": "module",
+  "main": "dist/plugin.min.js",
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "build:win": "node scripts/build.mjs",
     "start": "rollup -w -c",
+    "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "keywords": [
-    "windy",
-    "meteorology",
-    "snow",
-    "wet-bulb",
-    "snow-line",
-    "snowline",
-    "wintry forecast",
-    "mountain weather",
-    "freezing rain",
-    "ice pellets",
-    "sleet",
-    "forecast sounding"
-  ],
-  "license": "MIT",
   "dependencies": {
-    "@windycom/plugin-devtools": "^3.0.3"
+    "@windycom/plugin-devtools": "3.0.3"
   }
 }

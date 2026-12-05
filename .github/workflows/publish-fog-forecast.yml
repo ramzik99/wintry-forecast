@@ -1,0 +1,67 @@
+name: Build and publish Fog Forecast
+on:
+  push:
+    branches: [fog-forecast]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test and build
+        run: |
+          npm install
+          npm test
+          npm run build
+      - name: Exercise live desktop and mobile Windy
+        run: |
+          npm install --no-save playwright@1.62.1
+          npx playwright install --with-deps chromium
+          node test/windy-live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fog-forecast-build
+          path: |
+            dist/
+            test-output/
+          if-no-files-found: ignore
+      - name: Verify and package
+        run: |
+          node --input-type=module - <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const config = JSON.parse(readFileSync('dist/plugin.json', 'utf8'));
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (config.name !== 'windy-plugin-fog-forecast' || config.name !== pkg.name || config.version !== pkg.version) {
+            throw new Error('Unexpected Fog Forecast package identity');
+          }
+          Object.assign(config, {
+            repositoryName: process.env.GITHUB_REPOSITORY,
+            repositoryOwner: process.env.GITHUB_REPOSITORY_OWNER,
+            commitSha: process.env.GITHUB_SHA,
+          });
+          writeFileSync('dist/plugin.json', JSON.stringify(config));
+          JS
+          tar -C dist --exclude='*.map' -cf plugin.tar .
+      - name: Publish direct Windy install
+        env:
+          WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+        run: |
+          test -n "$WINDY_API_KEY" || { echo "::error::WINDY_API_KEY is unavailable"; exit 1; }
+          curl --silent --show-error --fail-with-body --max-time 120 \
+            -X POST 'https://node.windy.com/plugins/v1.0/upload' \
+            -H "x-windy-api-key: ${WINDY_API_KEY}" \
+            -F 'plugin_archive=@plugin.tar' \
+            -o windy-publication.json
+          cat windy-publication.json
+          INSTALL_URL=$(node -p "JSON.parse(require('fs').readFileSync('windy-publication.json', 'utf8')).installUrl")
+          case "$INSTALL_URL" in https://windy-plugins.com/*/windy-plugin-fog-forecast/*/plugin.min.js) ;; *) exit 1 ;; esac
+          curl -fsS --retry 5 --retry-all-errors --max-time 30 "$INSTALL_URL" -o published-plugin.js
+          test -s published-plugin.js
+          cat windy-publication.json >> "$GITHUB_STEP_SUMMARY"

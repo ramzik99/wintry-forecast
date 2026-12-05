@@ -1,11 +1,11 @@
 import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
-  name: 'windy-plugin-snowline-map-100m',
-  version: '1000.1.31',
-  icon: '❄️',
-  title: 'Wintry forecast',
-  description: 'Snowline contours and precipitation-type shading, with point forecasts and soundings.',
+  name: 'windy-plugin-fog-forecast',
+  version: '1.0.0',
+  icon: '🌫️',
+  title: 'Fog Forecast',
+  description: 'Map shading and point forecasts using temperature, dew point and near-surface wind.',
   author: 'Ramzi Kandah',
   repository: 'https://github.com/ramzik99/wintry-forecast',
   desktopUI: 'embedded',
