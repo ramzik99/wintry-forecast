@@ -4,7 +4,7 @@ Fog likelihood follows the model and time that you select in Windy. The map high
 
 The diagnosis uses the model's near-surface temperature and dew point spread and near-surface wind. High requires a spread at or below 0.5 °C and wind at or below 5 m/s. Elevated covers a spread at or below 1.5 °C with wind at or below 9 m/s or unavailable wind. These are uncalibrated screening thresholds. The map does not distinguish fog formation mechanisms. Low visibility can also result from other phenomena, and valley and coastal fog can fall below the model grid scale.
 
-Fog shading starts automatically when you open the plugin. The overlay is transparent at low likelihood and in areas with missing data. Coverage messages identify missing inputs.
+Fog shading starts automatically when you open the plugin. The overlay is transparent at low likelihood and in areas with missing data. At local zoom levels, fog diagnosed with the model-surface fallback uses fainter shading. Coverage messages identify missing inputs.
 
 Run `npm install`, `npm test`, and `npm run build`.
 

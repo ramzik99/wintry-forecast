@@ -76,7 +76,7 @@
     try {
       const next = await loadFogGrid({ map, models: products, modelId: product, timestamp,
         createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal,
-        terrain: terrainSupport.prepare });
+        terrain: zoom >= TERRAIN_MIN_ZOOM ? terrainSupport.prepare : null });
       if (request.signal.aborted || mapRequest !== request) return;
       canvas.width = next.cols;
       canvas.height = next.rows;
@@ -225,6 +225,9 @@
       <div class="fog-key" aria-label="Fog likelihood colours">
         <span><i aria-hidden="true"></i> Elevated</span>
         <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
+        {#if frame?.fallbackShaded}
+          <span><i class="fog-key-fallback" aria-hidden="true"></i> Model fallback</span>
+        {/if}
       </div>
       {#if mapError}
         <p class="message warning" role="status">{mapError}</p>
@@ -233,7 +236,7 @@
         {#if zoom < TERRAIN_MIN_ZOOM}
           <p class="message">Zoom in for terrain adjustment.</p>
         {:else if frame.adjusted}
-          <p class="message" data-testid="fog-terrain-map">{frame.adjusted + frame.similar < frame.available ? 'Terrain-adjusted where supported.' : 'Terrain-adjusted forecast.'}</p>
+          <p class="message" data-testid="fog-terrain-map">{frame.adjusted + frame.similar < frame.available ? 'Terrain-adjusted shading where supported.' : 'Terrain-adjusted forecast.'}</p>
         {:else}
           <p class="message">Model-surface forecast.</p>
         {/if}
@@ -307,6 +310,7 @@
   .fog-key span{display:flex;align-items:center;gap:5px;color:#dbe9fa;background:transparent}
   .fog-key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
   .fog-key .fog-key-high{background:#c68aee}
+  .fog-key .fog-key-fallback{background:#a1b6cf66}
   p{margin:0}.message{color:#b0c5db;font-size:11px;margin:6px 0 0}.warning{color:#ffd39c}.pick{font-size:12px}
   .point{border-top:1px solid #3a4a62;margin-top:9px;padding-top:8px}
   .point-head strong{font-size:12px;color:#c8d8eb}

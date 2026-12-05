@@ -100,9 +100,14 @@ test('terrain offsets use an inversion and leave the source sample alone', () =>
 
 test('grid classifies the derived estimate only when terrain supplies an offset', async () => {
   const underlying = await loadFogGrid(fixture());
-  const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.5 ? {temperature:2,dewPoint:0,adjusted:true} : null });
-  assert.equal(adjusted.adjusted, 3);
-  assert.equal(adjusted.elevated, 6);
+  const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.4
+    ? {temperature:2,dewPoint:0,adjusted:true}
+    : x < 0.6 ? {temperature:0,dewPoint:0,adjusted:false} : null });
+  assert.equal(adjusted.adjusted, 10);
+  assert.equal(adjusted.elevated, 15);
+  assert.equal(adjusted.fallbackShaded, 10);
   assert.equal(underlying.elevated, 9);
   assert.deepEqual([...adjusted.image.slice(0,4)], [0,0,0,0]);
+  assert.equal(adjusted.image[2 * 4 + 3], underlying.image[3]);
+  assert.equal(adjusted.image[3 * 4 + 3], Math.round(underlying.image[3] * 0.4));
 });
