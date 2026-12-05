@@ -47,16 +47,16 @@ function fixture() {
   return {
     map, models, modelId:'ecmwf', timestamp:valid,
     createParams:async (overlay, options)=>({...options, path:'2026120500', refTime:valid, fullPath:overlay}),
-    getDataZoom:()=>3, urlTemplate:path=>path, reader:{get:async path=>({value:getTile(path)})}, signal:new AbortController().signal,
+    getDataZoom:()=>3, urlTemplate:path=>path, reader:{get:async path=>({value:getTile(path)})}, terrain:async()=>()=>({temperature:0,dewPoint:0}), signal:new AbortController().signal,
   };
 }
 
 test('map grid collocates native fields and uses both wind components', async () => {
   const options = fixture();
   const grid = await loadFogGrid(options);
-  assert.equal(grid.available, 9);
-  assert.equal(grid.windy, 9);
-  assert.equal(grid.elevated, 9);
+  assert.equal(grid.available, 25);
+  assert.equal(grid.windy, 25);
+  assert.equal(grid.elevated, 25);
   assert.equal(grid.valid, valid);
   assert.deepEqual([...grid.image.slice(0, 4)], [172, 79, 228, 204]);
   options.models.ecmwf.overlays.pop();
@@ -84,7 +84,7 @@ test('terrain offsets use an inversion and leave the source sample alone', () =>
   assert.equal(offset.temperature, 1);
   assert.equal(offset.dewPoint, 0.5);
   const estimate = diagnoseAtTerrain(raw, offset);
-  assert.equal(estimate.terrain, 'adjusted');
+  assert.equal(diagnoseAtTerrain(raw, null), null);
   assert.equal(estimate.temperature, 6);
   assert.equal(estimate.dewPoint, 5.2);
   assert.equal(estimate.risk.level, 1);
@@ -92,22 +92,25 @@ test('terrain offsets use an inversion and leave the source sample alone', () =>
   assert.equal(raw.temperature, 5);
   assert.equal(terrainOffset(raw, 800), null);
   assert.equal(terrainOffset(raw, 1400), null);
-  assert.equal(terrainOffset(raw, 995).adjusted, false);
+  assert.equal(terrainOffset(raw, 995), null);
+  assert.deepEqual(terrainOffset(raw, 1000), { temperature:0, dewPoint:0 });
   assert.equal(terrainOffset({ ...raw, levels:[{height:2000,temperature:0,dewPoint:-2}] }, 1100), null);
   assert.deepEqual(blendedOffset([raw,raw,raw,raw], 0.5, 0.5, 2, 1100), offset);
   assert.equal(blendedOffset([raw,null,null,raw], 0.5, 0.5, 2, 1100), null);
 });
 
-test('grid classifies the derived estimate only when terrain supplies an offset', async () => {
-  const underlying = await loadFogGrid(fixture());
+test('terrain-only shading leaves unsupported cells transparent', async () => {
+  const complete = await loadFogGrid(fixture());
   const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.4
-    ? {temperature:2,dewPoint:0,adjusted:true}
-    : x < 0.6 ? {temperature:0,dewPoint:0,adjusted:false} : null });
-  assert.equal(adjusted.adjusted, 10);
-  assert.equal(adjusted.elevated, 15);
-  assert.equal(adjusted.fallbackShaded, 10);
-  assert.equal(underlying.elevated, 9);
+    ? {temperature:2,dewPoint:0}
+    : x < 0.6 ? {temperature:0,dewPoint:0} : null });
+  assert.equal(adjusted.available, 15);
+  assert.equal(adjusted.elevated, 5);
+  assert.equal(complete.elevated, 25);
   assert.deepEqual([...adjusted.image.slice(0,4)], [0,0,0,0]);
-  assert.equal(adjusted.image[2 * 4 + 3], underlying.image[3]);
-  assert.equal(adjusted.image[3 * 4 + 3], Math.round(underlying.image[3] * 0.4));
+  assert.equal(adjusted.image[2 * 4 + 3], complete.image[3]);
+  assert.equal(adjusted.image[3 * 4 + 3], 0);
+  const missing = await loadFogGrid({...fixture(), terrain:async()=>null});
+  assert.equal(missing.available, 0);
+  assert.ok(missing.image.every(channel=>channel === 0));
 });

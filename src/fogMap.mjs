@@ -2,7 +2,6 @@ import { diagnoseFog, instant, LEVELS, toCelsius } from './fog.mjs';
 import { diagnoseAtTerrain } from './terrainFog.mjs';
 import { channelAt } from './windyTileReader.mjs';
 
-const MODEL_FALLBACK_OPACITY = 0.4;
 const wrap = lon => ((lon + 180) % 360 + 360) % 360 - 180;
 
 function tilePosition(latitude, longitude, zoom) {
@@ -20,7 +19,7 @@ function aligned(a, b) {
   return aRun === null || bRun === null || aRun === bRun;
 }
 
-export async function loadFogGrid({ map, models, modelId, timestamp, createParams, getDataZoom, urlTemplate, reader, signal, terrain = null }) {
+export async function loadFogGrid({ map, models, modelId, timestamp, createParams, getDataZoom, urlTemplate, reader, signal, terrain }) {
   const model = models[modelId];
   if (!model?.overlays?.includes('temp') || !model.overlays.includes('dewpoint')) {
     throw new Error('This model does not supply temperature and dew point shading.');
@@ -46,11 +45,10 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
   if (!aligned(temperature, dewPoint)) throw new Error('Temperature and dew point are from different forecast frames.');
   const wind = nativeWind && aligned(temperature, nativeWind) ? nativeWind : null;
   const valid = instant(temperature.path), run = instant(temperature.refTime);
-  const terrainFrame = terrain ? terrain({ map, product: modelId, valid, run, signal }).catch(() => null) : null;
+  const terrainFrame = terrain({ map, product: modelId, valid, run, signal }).catch(() => null);
   const pixelSize = map.getSize();
-  const spacing = terrain ? 10 : 15;
-  const cols = Math.max(1, Math.min(terrain ? 128 : 90, Math.ceil(pixelSize.x / spacing)));
-  const rows = Math.max(1, Math.min(terrain ? 96 : 64, Math.ceil(pixelSize.y / spacing)));
+  const cols = Math.max(1, Math.min(128, Math.ceil(pixelSize.x / 10)));
+  const rows = Math.max(1, Math.min(96, Math.ceil(pixelSize.y / 10)));
   const mapZoom = map.maplibreMap?.getZoom?.() ?? map.getZoom() - 1;
   const renderZoom = Math.round(Math.max(2, Math.min(10, mapZoom))) + 1;
   const fieldZoom = new Map([temperature, dewPoint, wind].filter(Boolean).map(params => [params, getDataZoom(params, renderZoom)]));
@@ -60,7 +58,7 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
   const image = new Uint8ClampedArray(cols * rows * 4);
   const requests = new Map();
   const rawSamples = Array(points.length).fill(null);
-  let next = 0, available = 0, windy = 0, elevated = 0, adjusted = 0, similar = 0, fallbackShaded = 0;
+  let next = 0, available = 0, windy = 0, elevated = 0;
   function read(params, lat, lon) {
     if (!params) return null;
     const position = tilePosition(lat, lon, fieldZoom.get(params));
@@ -94,20 +92,12 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
     const { lat, lng } = points[i];
     const offset = offsetAt?.((i % cols + 0.5) / cols, (Math.floor(i / cols) + 0.5) / rows, lat, lng);
     const estimate = diagnoseAtTerrain(sample, offset);
+    if (!estimate) continue;
     const risk = estimate.risk;
     available++;
     if (risk.hasWind) windy++;
     if (risk.level) elevated++;
-    if (estimate.terrain === 'adjusted') adjusted++;
-    if (estimate.terrain === 'similar') similar++;
-    const rgba = LEVELS[risk.level].rgba;
-    const pixel = i * 4;
-    image.set(rgba, pixel);
-    if (terrain && estimate.terrain === 'unavailable' && risk.level) {
-      image[pixel + 3] = Math.round(rgba[3] * MODEL_FALLBACK_OPACITY);
-      fallbackShaded++;
-    }
+    image.set(LEVELS[risk.level].rgba, i * 4);
   }
-  if (!available) throw new Error('No temperature and dew point data for this area and time.');
-  return { image, rows, cols, available, windy, elevated, adjusted, similar, fallbackShaded, valid, run };
+  return { image, rows, cols, available, windy, elevated, valid, run };
 }

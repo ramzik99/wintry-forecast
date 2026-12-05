@@ -63,7 +63,7 @@
     clearMap();
     zoom = map.getZoom();
     mapError = '';
-    if (!active) return;
+    if (!active || zoom < TERRAIN_MIN_ZOOM) return;
     mapLoading = true;
     delay = setTimeout(() => void redraw(), 170);
   }
@@ -76,7 +76,7 @@
     try {
       const next = await loadFogGrid({ map, models: products, modelId: product, timestamp,
         createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal,
-        terrain: zoom >= TERRAIN_MIN_ZOOM ? terrainSupport.prepare : null });
+        terrain: terrainSupport.prepare });
       if (request.signal.aborted || mapRequest !== request) return;
       canvas.width = next.cols;
       canvas.height = next.rows;
@@ -84,8 +84,8 @@
       if (!ctx) throw new Error('Map shading is unavailable on this device.');
       ctx.putImageData(new ImageData(next.image, next.cols, next.rows), 0, 0);
       canvas.dataset.windSamples = String(next.windy);
-      canvas.dataset.terrainAdjusted = String(next.adjusted);
-      canvas.hidden = false;
+      canvas.dataset.terrainSamples = String(next.available);
+      canvas.hidden = next.available === 0;
       frame = next;
     } catch (error) {
       if (mapRequest === request && !request.signal.aborted) mapError = error instanceof Error ? error.message : 'Map forecast unavailable.';
@@ -225,23 +225,20 @@
       <div class="fog-key" aria-label="Fog likelihood colours">
         <span><i aria-hidden="true"></i> Elevated</span>
         <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
-        {#if frame?.fallbackShaded}
-          <span><i class="fog-key-fallback" aria-hidden="true"></i> Model fallback</span>
-        {/if}
       </div>
-      {#if mapError}
+      {#if zoom < TERRAIN_MIN_ZOOM}
+        <p class="message" data-testid="fog-zoom-hint">Zoom in for terrain-adjusted shading.</p>
+      {:else if mapError}
         <p class="message warning" role="status">{mapError}</p>
       {:else if frame}
-        <p class="message" data-testid="fog-map-ready">{local(frame.valid)}{frame.elevated ? '' : ' · No elevated likelihood in sampled area'}</p>
-        {#if zoom < TERRAIN_MIN_ZOOM}
-          <p class="message">Zoom in for terrain adjustment.</p>
-        {:else if frame.adjusted}
-          <p class="message" data-testid="fog-terrain-map">{frame.adjusted + frame.similar < frame.available ? 'Terrain-adjusted shading where supported.' : 'Terrain-adjusted forecast.'}</p>
+        <p class="message" data-testid="fog-map-ready">{local(frame.valid)}</p>
+        {#if !frame.available}
+          <p class="message">Terrain-adjusted fog forecast unavailable in this view.</p>
         {:else}
-          <p class="message">Model-surface forecast.</p>
-        {/if}
-        {#if frame.available < frame.cols * frame.rows || frame.windy < frame.available}
-          <p class="message">Some areas have limited model coverage.</p>
+          {#if !frame.elevated}<p class="message">Low fog likelihood in sampled areas.</p>{/if}
+          {#if frame.available < frame.cols * frame.rows}
+            <p class="message">Unshaded areas may lack terrain coverage.</p>
+          {/if}
         {/if}
       {/if}
       <div class="point">
@@ -255,17 +252,21 @@
           {:else if pointError}
             <p role="status" class="message warning">{pointError}</p>
           {:else if current}
+            {#if estimate}
             <div class="point-result" data-testid="fog-point-ready">
               <strong style:color={estimate?.risk ? LEVELS[estimate.risk.level].color : undefined}>{estimate?.risk ? LEVELS[estimate.risk.level].label + ' likelihood' : 'Likelihood unavailable'}</strong>
               <time datetime={new Date(current.time).toISOString()}>{local(current.time)}</time>
             </div>
-            <p class="message" data-testid="fog-terrain-point">{estimate.terrain === 'adjusted' ? 'Terrain-adjusted forecast' : 'Model-surface forecast'}</p>
+            <p class="message" data-testid="fog-terrain-point">Terrain-adjusted forecast</p>
             <dl class="point-values" aria-label="Selected point values">
               <div><dt>Temperature</dt><dd>{temp(estimate.temperature)}</dd></div>
               <div><dt>Dew point</dt><dd>{temp(estimate.dewPoint)}</dd></div>
               <div><dt>T − Td</dt><dd>{temp(estimate.risk?.spread ?? null)}</dd></div>
             </dl>
             <p class="message point-weather">Model wind {speed(estimate.wind)}{#if estimate.visibility !== null} · Visibility {distance(estimate.visibility)}{/if}</p>
+            {:else}
+              <p class="message" data-testid="fog-point-unsupported">Terrain-adjusted forecast unavailable at this elevation and time.</p>
+            {/if}
             <details>
               <summary>Next 24 hours</summary>
               {#if pointRun}<p class="message">Point model run {utc(pointRun)}</p>{/if}
@@ -275,7 +276,7 @@
                   <tbody>
                     {#each outlook as row (row.time)}
                       {@const shown = row.estimate}
-                      <tr><td><button type="button" on:click={() => store.set('timestamp', row.time)}>{local(row.time)}</button></td><td>{temp(shown.risk?.spread ?? null)}</td><td style:color={shown.risk ? LEVELS[shown.risk.level].color : undefined}>{shown.risk ? LEVELS[shown.risk.level].label : '—'}{shown.terrain === 'adjusted' ? ' · adjusted' : ''}</td></tr>
+                      <tr><td><button type="button" on:click={() => store.set('timestamp', row.time)}>{local(row.time)}</button></td><td>{temp(shown?.risk?.spread ?? null)}</td><td style:color={shown?.risk ? LEVELS[shown?.risk.level].color : undefined}>{shown?.risk ? LEVELS[shown?.risk.level].label : '—'}</td></tr>
                     {/each}
                   </tbody>
                 </table>
@@ -290,7 +291,7 @@
       </div>
       <details class="method">
         <summary>How likelihood is estimated</summary>
-        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. Where adjustment is unavailable, the forecast uses the model surface. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
+        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. Unshaded areas can include locations with insufficient terrain data. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
       </details>
     </section>
   {/if}
@@ -310,7 +311,6 @@
   .fog-key span{display:flex;align-items:center;gap:5px;color:#dbe9fa;background:transparent}
   .fog-key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
   .fog-key .fog-key-high{background:#c68aee}
-  .fog-key .fog-key-fallback{background:#a1b6cf66}
   p{margin:0}.message{color:#b0c5db;font-size:11px;margin:6px 0 0}.warning{color:#ffd39c}.pick{font-size:12px}
   .point{border-top:1px solid #3a4a62;margin-top:9px;padding-top:8px}
   .point-head strong{font-size:12px;color:#c8d8eb}
