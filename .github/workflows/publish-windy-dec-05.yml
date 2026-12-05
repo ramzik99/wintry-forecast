@@ -1,0 +1,79 @@
+name: Publish Wintry Forecast and Synoptic Atlas
+on:
+  push:
+    branches: [publish-windy-dec-05]
+    paths: ['.github/workflows/publish-windy-dec-05.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    name: Publish ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Wintry Forecast
+            repository: ramzik99/wintry-forecast
+            ref: 313a2bdf5dd276cb3f0daad5e2d17fc409251c67
+            package: windy-plugin-snowline-map-100m
+            version: '1000.1.31'
+          - name: Synoptic Atlas
+            repository: ramzik99/jordan-dust-fog
+            ref: 55b095e09381989ec3629556de974e283603adc2
+            package: windy-plugin-synoptic-atlas
+            version: '1.3.1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test and build
+        run: |
+          npm install
+          npm test
+          npm run build
+      - name: Verify and package
+        env:
+          PLUGIN_NAME: ${{ matrix.package }}
+          PLUGIN_VERSION: ${{ matrix.version }}
+          SOURCE_REPOSITORY: ${{ matrix.repository }}
+          SOURCE_SHA: ${{ matrix.ref }}
+        run: |
+          node --input-type=module - <<'JS'
+          import { readFileSync, writeFileSync, statSync } from 'node:fs';
+          const config = JSON.parse(readFileSync('dist/plugin.json', 'utf8'));
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          for (const metadata of [config, pkg]) {
+            if (metadata.name !== process.env.PLUGIN_NAME || metadata.version !== process.env.PLUGIN_VERSION) {
+              throw new Error('Unexpected package identity');
+            }
+          }
+          for (const file of ['dist/plugin.js', 'dist/plugin.min.js']) {
+            if (!statSync(file).size) throw new Error('Empty plugin bundle: ' + file);
+          }
+          Object.assign(config, {
+            repositoryName: process.env.SOURCE_REPOSITORY,
+            repositoryOwner: process.env.SOURCE_REPOSITORY.split('/')[0],
+            commitSha: process.env.SOURCE_SHA,
+          });
+          writeFileSync('dist/plugin.json', JSON.stringify(config));
+          JS
+          tar -C dist --exclude='*.map' -cf plugin.tar .
+      - name: Upload to Windy
+        env:
+          WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+        run: |
+          test -n "$WINDY_API_KEY" || { echo "::error::WINDY_API_KEY is unavailable"; exit 1; }
+          curl --silent --show-error --fail-with-body --max-time 120 \
+            -X POST 'https://node.windy.com/plugins/v1.0/upload' \
+            -H "x-windy-api-key: ${WINDY_API_KEY}" \
+            -F 'plugin_archive=@plugin.tar' \
+            -o windy-publication.json
+          cat windy-publication.json
+          cat windy-publication.json >> "$GITHUB_STEP_SUMMARY"
