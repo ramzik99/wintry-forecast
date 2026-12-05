@@ -1,0 +1,65 @@
+name: Publish Synoptic Atlas 1.3.2
+on:
+  push:
+    branches: [publish-synoptic-atlas-1.3.2]
+    paths: ['.github/workflows/publish-synoptic-atlas-1.3.2.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ramzik99/jordan-dust-fog
+          ref: 67b13bbf38663da69a036d62a2f340d8e66a00bc
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test and build
+        run: |
+          npm install
+          npm test
+          npm run build
+      - name: Verify desktop and mobile layouts
+        run: |
+          pip install 'numpy>=2,<3'
+          npx playwright install --with-deps chromium
+          npm run test:browser
+      - name: Package release
+        run: |
+          node --input-type=module - <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const config = JSON.parse(readFileSync('dist/plugin.json', 'utf8'));
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          for (const metadata of [config, pkg]) {
+            if (metadata.name !== 'windy-plugin-synoptic-atlas' || metadata.version !== '1.3.2') {
+              throw new Error('Unexpected package identity');
+            }
+          }
+          Object.assign(config, {
+            repositoryName: 'ramzik99/jordan-dust-fog',
+            repositoryOwner: 'ramzik99',
+            commitSha: '67b13bbf38663da69a036d62a2f340d8e66a00bc',
+          });
+          writeFileSync('dist/plugin.json', JSON.stringify(config));
+          JS
+          tar -C dist --exclude='*.map' -cf plugin.tar .
+      - name: Upload and verify Windy release
+        env:
+          WINDY_API_KEY: ${{ secrets.WINDY_API_KEY }}
+        run: |
+          test -n "$WINDY_API_KEY" || { echo "::error::WINDY_API_KEY is unavailable"; exit 1; }
+          curl --silent --show-error --fail-with-body --max-time 120 \
+            -X POST 'https://node.windy.com/plugins/v1.0/upload' \
+            -H "x-windy-api-key: ${WINDY_API_KEY}" \
+            -F 'plugin_archive=@plugin.tar' \
+            -o windy-publication.json
+          cat windy-publication.json
+          INSTALL_URL=$(node -p "JSON.parse(require('fs').readFileSync('windy-publication.json', 'utf8')).installUrl")
+          test "$INSTALL_URL" = 'https://windy-plugins.com/458307/windy-plugin-synoptic-atlas/1.3.2/plugin.min.js'
+          curl -fsS --retry 5 --retry-all-errors --max-time 30 "$INSTALL_URL" -o published-plugin.js
+          test -s published-plugin.js
+          cat windy-publication.json >> "$GITHUB_STEP_SUMMARY"
