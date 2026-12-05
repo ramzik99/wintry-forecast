@@ -31,7 +31,7 @@
   let timestampListener: any, productListener: any;
   let active = false;
   let outlook: any[] = [];
-  let pointRun: number | null = null, actualElevation: number | null = null;
+  let pointRun: number | null = null;
   const terrainSupport = createTerrainSupport((model, coordinate, signal) =>
     getMeteogramForecastData(model, { ...coordinate, step: 1 }, undefined, { abortSignal: signal }));
 
@@ -114,7 +114,6 @@
     pointRequest = request;
     rows = [];
     pointRun = null;
-    actualElevation = null;
     pointError = '';
     pointLoading = true;
     const timeout = setTimeout(() => { request.abort(); if (pointRequest === request) { pointRequest = null; pointLoading = false; pointError = 'Point forecast timed out. Tap Refresh to retry.'; } }, 15_000);
@@ -127,7 +126,6 @@
       const result = pointForecast(response);
       if (!result.rows.some(row => row.risk)) throw new Error('Temperature or dew point is unavailable for this model and location.');
       rows = result.rows.map(raw => ({ ...raw, estimate: diagnoseAtTerrain(raw, terrainOffset(raw, elevation)) }));
-      actualElevation = elevation;
       pointRun = result.runTime;
     } catch (error) {
       if (pointRequest === request && !request.signal.aborted) pointError = error instanceof Error ? error.message : 'Point forecast unavailable.';
@@ -153,7 +151,6 @@
     pointError = '';
     rows = [];
     pointRun = null;
-    actualElevation = null;
     location = null;
   }
 
@@ -255,31 +252,17 @@
           {:else if pointError}
             <p role="status" class="message warning">{pointError}</p>
           {:else if current}
-            {@const terrainValue = estimate.terrain === 'unavailable' ? null : estimate}
             <div class="point-result" data-testid="fog-point-ready">
               <strong style:color={estimate?.risk ? LEVELS[estimate.risk.level].color : undefined}>{estimate?.risk ? LEVELS[estimate.risk.level].label + ' likelihood' : 'Likelihood unavailable'}</strong>
               <time datetime={new Date(current.time).toISOString()}>{local(current.time)}</time>
             </div>
-            <p class="message" data-testid="fog-terrain-point">{estimate.terrain === 'adjusted' ? 'Actual terrain estimate' : estimate.terrain === 'similar' ? 'Actual and model elevations are similar' : 'Model-surface estimate'}</p>
-            {#if actualElevation !== null || current.modelElevation !== null}
-              <p class="message" data-testid="fog-point-elevation">Actual terrain {actualElevation === null ? '—' : Math.round(actualElevation) + ' m'} · Model {current.modelElevation === null ? '—' : Math.round(current.modelElevation) + ' m'}</p>
-            {/if}
-            <table class="comparison" aria-label="Raw and terrain-adjusted point forecast">
-              <thead>
-                <tr><th scope="col">Field</th><th scope="col">Raw model</th><th scope="col">Terrain-adjusted</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Temperature</th><td>{temp(current.temperature)}</td><td>{temp(terrainValue?.temperature ?? null)}</td></tr>
-                <tr><th scope="row">Dew point</th><td>{temp(current.dewPoint)}</td><td>{temp(terrainValue?.dewPoint ?? null)}</td></tr>
-                <tr><th scope="row">T − Td</th><td>{temp(current.risk?.spread ?? null)}</td><td>{temp(terrainValue?.risk?.spread ?? null)}</td></tr>
-                <tr>
-                  <th scope="row">Fog likelihood</th>
-                  <td style:color={current.risk ? LEVELS[current.risk.level].color : undefined}>{current.risk ? LEVELS[current.risk.level].label : '—'}</td>
-                  <td style:color={terrainValue?.risk ? LEVELS[terrainValue.risk.level].color : undefined}>{terrainValue?.risk ? LEVELS[terrainValue.risk.level].label : '—'}</td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="message point-weather">Model wind {speed(current.wind)}{#if current.visibility !== null} · Visibility {distance(current.visibility)}{/if}</p>
+            <p class="message" data-testid="fog-terrain-point">{estimate.terrain === 'adjusted' ? 'Terrain-adjusted forecast' : 'Model-surface forecast'}</p>
+            <dl class="point-values" aria-label="Selected point values">
+              <div><dt>Temperature</dt><dd>{temp(estimate.temperature)}</dd></div>
+              <div><dt>Dew point</dt><dd>{temp(estimate.dewPoint)}</dd></div>
+              <div><dt>T − Td</dt><dd>{temp(estimate.risk?.spread ?? null)}</dd></div>
+            </dl>
+            <p class="message point-weather">Model wind {speed(estimate.wind)}{#if estimate.visibility !== null} · Visibility {distance(estimate.visibility)}{/if}</p>
             <details>
               <summary>Next 24 hours</summary>
               {#if pointRun}<p class="message">Point model run {utc(pointRun)}</p>{/if}
@@ -304,7 +287,7 @@
       </div>
       <details class="method">
         <summary>How likelihood is estimated</summary>
-        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. The raw model column shows Windy’s surface values. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
+        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. Where adjustment is unavailable, the forecast uses the model surface. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
       </details>
     </section>
   {/if}
@@ -328,11 +311,9 @@
   .point{border-top:1px solid #3a4a62;margin-top:9px;padding-top:8px}
   .point-head strong{font-size:12px;color:#c8d8eb}
   .point-result{margin:8px 0 4px}.point-result time{color:#b8cbe0;font-size:10px}
-  .comparison{margin-top:6px}
-  .comparison th,.comparison td{padding:4px 3px}
-  .comparison tbody th{font-weight:500;color:#c9d8eb}
-  .comparison thead th:last-child,.comparison tbody td:last-child{color:#c9f1f5}
-  .comparison thead th:not(:first-child),.comparison td{text-align:right}
+  .point-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0 0}
+  .point-values dt{font-size:10px;color:#b0c5db}
+  .point-values dd{margin:0;font-variant-numeric:tabular-nums}
   .point-weather{font-variant-numeric:tabular-nums}
   details{margin:7px 0 0}summary{cursor:pointer;color:#bfddf0;font-size:11px}
   .method p{font-size:11px;color:#b0c5db;margin:5px 0 0}
