@@ -54,20 +54,18 @@ try {
       await page.getByTestId('fog-point-ready').waitFor({timeout:30_000});
       const panel = page.getByRole('region',{name:'Fog Forecast'});
       assert.match(await panel.innerText(), /Temperature\s+-?[\d.]+ °C\s+Dew point\s+-?[\d.]+ °C/);
-      const raw = await panel.getByTestId('fog-raw-values').innerText();
-      await panel.getByRole('checkbox',{name:'Actual terrain'}).uncheck();
-      assert.equal(await panel.getByTestId('fog-raw-values').innerText(), raw);
-      await panel.getByRole('checkbox',{name:'Actual terrain'}).check();
-      assert.equal(await panel.getByTestId('fog-raw-values').innerText(), raw);
+      assert.equal(await panel.getByRole('checkbox').count(),0);
+      await panel.getByTestId('fog-terrain-point').waitFor();
       await panel.getByText('Next 24 hours',{exact:true}).click();
       assert.ok(await panel.locator('tbody tr').count()>1);
       await panel.locator('tbody tr').nth(1).getByRole('button').click();
       await page.waitForFunction(() => !document.querySelector('.map-status') && document.querySelector('[data-testid="fog-map-ready"]'), null, {timeout:35_000});
-      await panel.getByRole('checkbox',{name:'Map shading'}).uncheck();
-      assert.equal(await page.locator('canvas[data-fog-forecast-map]').isVisible(),false);
-      await panel.getByRole('checkbox',{name:'Map shading'}).check();
+      await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+      await page.getByTestId('fog-map-ready').waitFor({timeout:35_000});
+      await page.getByTestId('fog-point-ready').waitFor({timeout:30_000});
       await panel.getByRole('button',{name:'Minimize Fog Forecast'}).click();
       assert.equal(await panel.count(),0);
+      assert.ok(await canvas.isVisible(), 'Map shading remains visible with the panel minimized');
       await page.getByRole('button',{name:'Fog Forecast',exact:true}).click();
       await panel.waitFor();
       if (!mobile) {
@@ -79,7 +77,7 @@ try {
         assert.ok(Number(await canvas.getAttribute('data-terrain-adjusted')) > 0, await panel.innerText());
       }
       await page.screenshot({path:'test-output/fog-'+device+'.png'});
-      console.log(device + ' map, point, timeline, and shading controls verified.');
+      console.log(device + ' automatic shading, terrain, point forecast, and compact controls verified.');
     } catch (error) {
       await page.screenshot({path:'test-output/fog-'+device+'-failure.png'}).catch(()=>{});
       console.log(await page.locator('.fog-panel').innerText({timeout:1000}).catch(()=> 'Fog Forecast panel did not open'));

@@ -20,8 +20,8 @@
   type Coordinate = { lat: number; lon: number };
   let panel: HTMLDivElement;
   let canvas: HTMLCanvasElement;
-  let terrainEnabled = true, zoom = 0;
-  let shading = true, minimized = false, mapLoading = false, pointLoading = false;
+  let zoom = 0;
+  let minimized = false, mapLoading = false, pointLoading = false;
   let product = '', timestamp = Date.now(), mapError = '', pointError = '';
   let frame: any = null, rows: any[] = [], current: any = null;
   let location: Coordinate | null = null;
@@ -42,7 +42,7 @@
   const distance = (value: number) => value < 1000 ? Math.round(value) + ' m' : (value / 1000).toFixed(1) + ' km';
   $: current = nearestRow(rows, timestamp);
   $: outlook = current ? rows.filter(row => row.time >= current.time && row.time <= current.time + 24 * HOUR) : [];
-  $: estimate = current && terrainEnabled ? current.estimate : current;
+  $: estimate = current?.estimate;
   $: modelLabel = products[product]?.modelName ?? (product.toUpperCase() || 'Unavailable');
 
   function mountLoading(element: HTMLElement) {
@@ -63,7 +63,7 @@
     clearMap();
     zoom = map.getZoom();
     mapError = '';
-    if (!active || !shading) return;
+    if (!active) return;
     mapLoading = true;
     delay = setTimeout(() => void redraw(), 170);
   }
@@ -76,7 +76,7 @@
     try {
       const next = await loadFogGrid({ map, models: products, modelId: product, timestamp,
         createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal,
-        terrain: terrainEnabled ? terrainSupport.prepare : null });
+        terrain: terrainSupport.prepare });
       if (request.signal.aborted || mapRequest !== request) return;
       canvas.width = next.cols;
       canvas.height = next.rows;
@@ -97,11 +97,6 @@
         mapLoading = false;
       }
     }
-  }
-
-  function toggleShading() {
-    if (shading) scheduleMap();
-    else { clearMap(); mapError = ''; }
   }
 
   async function fetchElevation(coordinate: Coordinate, signal: AbortSignal): Promise<number | null> {
@@ -225,34 +220,28 @@
     <section class="fog-panel" aria-label="Fog Forecast">
       <header class="panel-head">
         <div><h2>Fog Forecast</h2><p class="model">{modelLabel}{#if frame?.run} · {utc(frame.run)}{/if}</p></div>
-        <button type="button" class="minimize" aria-label="Minimize Fog Forecast" on:click={() => minimized = true}>−</button>
-      </header>
-      <div class="toolbar">
-        <label><input type="checkbox" bind:checked={shading} on:change={toggleShading} /> Map shading</label>
-        <button type="button" class="refresh" on:click={() => { terrainSupport.retry(); refresh(); }}>Refresh</button>
-      </div>
-      <label class="terrain-switch"><input type="checkbox" bind:checked={terrainEnabled} on:change={toggleShading} /> Actual terrain</label>
-      {#if shading}
-        <div class="fog-key" aria-label="Fog likelihood colours">
-          <span><i aria-hidden="true"></i> Elevated</span>
-          <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
+        <div class="header-actions">
+          <button type="button" class="refresh" on:click={() => { terrainSupport.retry(); refresh(); }}>Refresh</button>
+          <button type="button" class="minimize" aria-label="Minimize Fog Forecast" on:click={() => minimized = true}>−</button>
         </div>
-        {#if mapError}
-          <p class="message warning" role="status">{mapError}</p>
-        {:else if frame}
-          <p class="message" data-testid="fog-map-ready">{local(frame.valid)}{frame.elevated ? '' : ' · No elevated likelihood in sampled area'}</p>
-          {#if terrainEnabled}
-            {#if zoom < TERRAIN_MIN_ZOOM}
-              <p class="message">Model terrain · zoom in for actual terrain shading.</p>
-            {:else if frame.adjusted}
-              <p class="message" data-testid="fog-terrain-map">Actual terrain adjusted{frame.adjusted + frame.similar < frame.available ? ' where supported · model fallback elsewhere' : ''}.</p>
-            {:else}
-              <p class="message">Model surface · no supported elevation adjustment in view.</p>
-            {/if}
-          {/if}
-          {#if frame.available < frame.cols * frame.rows || frame.windy < frame.available}
-            <p class="message">Some areas have limited model coverage.</p>
-          {/if}
+      </header>
+      <div class="fog-key" aria-label="Fog likelihood colours">
+        <span><i aria-hidden="true"></i> Elevated</span>
+        <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
+      </div>
+      {#if mapError}
+        <p class="message warning" role="status">{mapError}</p>
+      {:else if frame}
+        <p class="message" data-testid="fog-map-ready">{local(frame.valid)}{frame.elevated ? '' : ' · No elevated likelihood in sampled area'}</p>
+        {#if zoom < TERRAIN_MIN_ZOOM}
+          <p class="message">Zoom in for terrain adjustment.</p>
+        {:else if frame.adjusted}
+          <p class="message" data-testid="fog-terrain-map">{frame.adjusted + frame.similar < frame.available ? 'Terrain-adjusted where supported.' : 'Terrain-adjusted forecast.'}</p>
+        {:else}
+          <p class="message">Model-surface forecast.</p>
+        {/if}
+        {#if frame.available < frame.cols * frame.rows || frame.windy < frame.available}
+          <p class="message">Some areas have limited model coverage.</p>
         {/if}
       {/if}
       <div class="point">
@@ -270,9 +259,7 @@
               <strong style:color={estimate?.risk ? LEVELS[estimate.risk.level].color : undefined}>{estimate?.risk ? LEVELS[estimate.risk.level].label + ' likelihood' : 'Likelihood unavailable'}</strong>
               <time datetime={new Date(current.time).toISOString()}>{local(current.time)}</time>
             </div>
-            {#if terrainEnabled}
-              <p class="message" data-testid="fog-terrain-point">{estimate.terrain === 'adjusted' ? 'Actual terrain estimate' : estimate.terrain === 'similar' ? 'Actual and model elevations are similar' : 'Model surface estimate · terrain correction unavailable'}</p>
-            {/if}
+            <p class="message" data-testid="fog-terrain-point">{estimate.terrain === 'adjusted' ? 'Actual terrain estimate' : estimate.terrain === 'similar' ? 'Actual and model elevations are similar' : 'Model-surface estimate'}</p>
             {#if actualElevation !== null || current.modelElevation !== null}
               <p class="message" data-testid="fog-point-elevation">Actual terrain {actualElevation === null ? '—' : Math.round(actualElevation) + ' m'} · Model {current.modelElevation === null ? '—' : Math.round(current.modelElevation) + ' m'}</p>
             {/if}
@@ -283,7 +270,7 @@
               <div><dt>Wind</dt><dd>{speed(current.wind)}</dd></div>
               {#if current.visibility !== null}<div><dt>Model visibility</dt><dd>{distance(current.visibility)}</dd></div>{/if}
             </dl>
-            {#if terrainEnabled && estimate.terrain === 'adjusted'}
+            {#if estimate.terrain === 'adjusted'}
               <dl class="adjusted-values" aria-label="Terrain-adjusted values">
                 <div><dt>Adjusted temperature</dt><dd>{temp(estimate.temperature)}</dd></div>
                 <div><dt>Adjusted dew point</dt><dd>{temp(estimate.dewPoint)}</dd></div>
@@ -298,8 +285,8 @@
                   <thead><tr><th scope="col">Valid time</th><th scope="col">T − Td</th><th scope="col">Likelihood</th></tr></thead>
                   <tbody>
                     {#each outlook as row (row.time)}
-                      {@const shown = terrainEnabled ? row.estimate : row}
-                      <tr><td><button type="button" on:click={() => store.set('timestamp', row.time)}>{local(row.time)}</button></td><td>{temp(shown.risk?.spread ?? null)}</td><td style:color={shown.risk ? LEVELS[shown.risk.level].color : undefined}>{shown.risk ? LEVELS[shown.risk.level].label : '—'}{terrainEnabled && shown.terrain === 'adjusted' ? ' · adjusted' : ''}</td></tr>
+                      {@const shown = row.estimate}
+                      <tr><td><button type="button" on:click={() => store.set('timestamp', row.time)}>{local(row.time)}</button></td><td>{temp(shown.risk?.spread ?? null)}</td><td style:color={shown.risk ? LEVELS[shown.risk.level].color : undefined}>{shown.risk ? LEVELS[shown.risk.level].label : '—'}{shown.terrain === 'adjusted' ? ' · adjusted' : ''}</td></tr>
                     {/each}
                   </tbody>
                 </table>
@@ -324,16 +311,12 @@
   .fog-dock{position:fixed;left:12px;bottom:108px;z-index:10000;width:310px;max-width:calc(100vw - 24px);color:#edf4ff;font:13px/1.4 system-ui,sans-serif}
   .fog-panel,.restore{background:#142032;border:1px solid #52627c;border-radius:12px;box-shadow:0 4px 20px #0006}
   .fog-panel{padding:12px;max-height:calc(100dvh - 145px);overflow:auto;box-sizing:border-box}
-  .panel-head,.toolbar,.point-head,.point-result{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .panel-head,.header-actions,.point-head,.point-result{display:flex;align-items:center;justify-content:space-between;gap:8px}
   h2{font-size:17px;line-height:1.2;margin:0;color:#f2f7ff;letter-spacing:.01em}
   .model{margin:4px 0 0;color:#afc2d9;font-size:11px}
   button{background:#21324b;color:#edf4ff;border:1px solid #52627c;border-radius:6px;padding:4px 8px;font:inherit;cursor:pointer}
-  button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #8ce5ee;outline-offset:2px}
-  .minimize{min-width:30px}.restore{padding:8px 12px}.toolbar{margin-top:9px}
-  label{display:flex;align-items:center;gap:7px;cursor:pointer}
-  input{accent-color:#75d7e1;margin:0;width:16px;height:16px}
-  .refresh{font-size:11px}
-  .terrain-switch{margin-top:6px}
+  button:focus-visible,summary:focus-visible{outline:2px solid #8ce5ee;outline-offset:2px}
+  .minimize{min-width:30px}.restore{padding:8px 12px}.refresh{font-size:11px}
   .fog-key{position:static;display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 0;padding:0;background:transparent;font-size:11px;font-weight:600}
   .fog-key span{display:flex;align-items:center;gap:5px;color:#dbe9fa;background:transparent}
   .fog-key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
@@ -358,7 +341,7 @@
   @media(max-width:600px){
     .fog-dock{left:8px;bottom:8px;width:calc(100vw - 16px);max-width:none}
     .fog-dock:global(.mobile-docked){position:relative;left:auto;bottom:auto;width:auto;margin:4px 8px calc(8px + env(safe-area-inset-bottom,0px))}
-    .fog-panel{padding:8px 10px;max-height:48dvh;overscroll-behavior:contain}.toolbar{margin-top:5px}
-    .toolbar label,.toolbar button,.minimize{min-height:34px}
+    .fog-panel{padding:8px 10px;max-height:48dvh;overscroll-behavior:contain}
+    .header-actions button{min-height:34px}
   }
 </style>
