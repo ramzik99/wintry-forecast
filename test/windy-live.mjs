@@ -66,8 +66,9 @@ try {
       assert.equal(await panel.getByRole('checkbox').count(),0);
       await panel.getByTestId('fog-terrain-point').waitFor();
       await panel.getByText('Next 24 hours',{exact:true}).click();
-      assert.ok(await panel.locator('tbody tr').count()>1);
-      await panel.locator('tbody tr').nth(1).getByRole('button').click();
+      const forecastRows = panel.locator('.table-wrap tbody tr');
+      assert.ok(await forecastRows.count()>1);
+      await forecastRows.nth(1).getByRole('button').click();
       await page.waitForFunction(() => !document.querySelector('.map-status') && document.querySelector('[data-testid="fog-map-ready"]'), null, {timeout:35_000});
       await panel.getByRole('button',{name:'Refresh',exact:true}).click();
       await page.getByTestId('fog-map-ready').waitFor({timeout:35_000});
