@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diagnoseFog, instant, nearestRow, pointForecast, toCelsius, HOUR } from '../src/fog.mjs';
+import { terrainOffset, diagnoseAtTerrain, blendedOffset } from '../src/terrainFog.mjs';
 import { loadFogGrid } from '../src/fogMap.mjs';
 
 test('fog likelihood uses the surface spread and wind without treating missing data as dry', () => {
@@ -72,4 +73,36 @@ test('different forecast frames and model fallback are rejected', async () => {
   options.createParams = async (field, input) => ({ ...await create(field, input), product:'gfs' });
   await assert.rejects(loadFogGrid(options), /selected surface forecast/);
   await assert.rejects(loadFogGrid({...fixture(), timestamp:valid-HOUR}), /Outside/);
+});
+
+test('terrain offsets use an inversion and leave the source sample alone', () => {
+  const raw = Object.freeze({ temperature:5, dewPoint:4.7, wind:2, modelElevation:1000,
+    levels:[{height:900,temperature:20,dewPoint:5},{height:1202,temperature:7,dewPoint:5.7}],
+    risk:diagnoseFog(5,4.7,2),
+  });
+  const offset = terrainOffset(raw, 1100);
+  assert.equal(offset.temperature, 1);
+  assert.equal(offset.dewPoint, 0.5);
+  const estimate = diagnoseAtTerrain(raw, offset);
+  assert.equal(estimate.terrain, 'adjusted');
+  assert.equal(estimate.temperature, 6);
+  assert.equal(estimate.dewPoint, 5.2);
+  assert.equal(estimate.risk.level, 1);
+  assert.equal(raw.risk.level, 2);
+  assert.equal(raw.temperature, 5);
+  assert.equal(terrainOffset(raw, 800), null);
+  assert.equal(terrainOffset(raw, 1400), null);
+  assert.equal(terrainOffset(raw, 995).adjusted, false);
+  assert.equal(terrainOffset({ ...raw, levels:[{height:2000,temperature:0,dewPoint:-2}] }, 1100), null);
+  assert.deepEqual(blendedOffset([raw,raw,raw,raw], 0.5, 0.5, 2, 1100), offset);
+  assert.equal(blendedOffset([raw,null,null,raw], 0.5, 0.5, 2, 1100), null);
+});
+
+test('grid classifies the derived estimate only when terrain supplies an offset', async () => {
+  const underlying = await loadFogGrid(fixture());
+  const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.5 ? {temperature:2,dewPoint:0,adjusted:true} : null });
+  assert.equal(adjusted.adjusted, 3);
+  assert.equal(adjusted.elevated, 6);
+  assert.equal(underlying.elevated, 9);
+  assert.deepEqual([...adjusted.image.slice(0,4)], [0,0,0,0]);
 });

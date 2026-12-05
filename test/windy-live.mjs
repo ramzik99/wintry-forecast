@@ -44,10 +44,21 @@ try {
       const canvas = page.locator('canvas[data-fog-forecast-map]');
       assert.ok(await canvas.isVisible());
       assert.ok(Number(await canvas.getAttribute('data-wind-samples')) > 0, 'ECMWF map data must include wind samples');
+      const key = await page.locator('.fog-key').evaluate(el => ({
+        background: getComputedStyle(el).backgroundColor,
+        label: getComputedStyle(el.querySelector('span')).color,
+        position: getComputedStyle(el).position,
+      }));
+      assert.deepEqual(key, { background:'rgba(0, 0, 0, 0)', label:'rgb(219, 233, 250)', position:'static' });
       await page.evaluate(()=>window.fogHost.svelteApp.onopen({lat:52.08,lon:5.14}));
       await page.getByTestId('fog-point-ready').waitFor({timeout:30_000});
       const panel = page.getByRole('region',{name:'Fog Forecast'});
       assert.match(await panel.innerText(), /Temperature\s+-?[\d.]+ °C\s+Dew point\s+-?[\d.]+ °C/);
+      const raw = await panel.getByTestId('fog-raw-values').innerText();
+      await panel.getByRole('checkbox',{name:'Actual terrain'}).uncheck();
+      assert.equal(await panel.getByTestId('fog-raw-values').innerText(), raw);
+      await panel.getByRole('checkbox',{name:'Actual terrain'}).check();
+      assert.equal(await panel.getByTestId('fog-raw-values').innerText(), raw);
       await panel.getByText('Next 24 hours',{exact:true}).click();
       assert.ok(await panel.locator('tbody tr').count()>1);
       await panel.locator('tbody tr').nth(1).getByRole('button').click();
@@ -59,6 +70,14 @@ try {
       assert.equal(await panel.count(),0);
       await page.getByRole('button',{name:'Fog Forecast',exact:true}).click();
       await panel.waitFor();
+      if (!mobile) {
+        await page.evaluate(()=>W.map.map.setView([46.56,12.10],9,{animate:false}));
+        await page.waitForFunction(() => {
+          const el = document.querySelector('[data-fog-forecast-map]');
+          return el && !el.hidden && (Number(el.dataset.terrainAdjusted) > 0 || document.querySelector('.fog-panel .warning'));
+        }, null, {timeout:35_000});
+        assert.ok(Number(await canvas.getAttribute('data-terrain-adjusted')) > 0, await panel.innerText());
+      }
       await page.screenshot({path:'test-output/fog-'+device+'.png'});
       console.log(device + ' map, point, timeline, and shading controls verified.');
     } catch (error) {

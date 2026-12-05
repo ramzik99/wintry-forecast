@@ -44,6 +44,8 @@ export function pointForecast(response) {
   if (!Array.isArray(axis) || !axis.length) return { rows: [], runTime };
   const value = (key, index) => data?.[key]?.[index];
   const rows = [];
+  const pressureLevels = Object.keys(data).flatMap(key => /^temp-(\d+(?:\.\d+)?h)$/.exec(key)?.[1] ?? []);
+  const reportedElevation = body?.header?.modelElevation;
   for (let i = 0; i < axis.length; i++) {
     const raw = axis[i];
     const time = instant(raw) ?? (runTime !== null && Number.isFinite(raw) && raw >= 0 && raw < 1000 ? runTime + raw * HOUR : null);
@@ -55,7 +57,14 @@ export function pointForecast(response) {
     const wind = Number.isFinite(u) && Number.isFinite(v) ? Math.hypot(u, v) : null;
     const rawVisibility = value('visibility-surface', i);
     const visibility = Number.isFinite(rawVisibility) && rawVisibility >= 0 ? rawVisibility : null;
-    rows.push({ time, temperature, dewPoint, wind, visibility, risk: diagnoseFog(temperature, dewPoint, wind) });
+    const surfaceHeight = Number.isFinite(reportedElevation) ? reportedElevation : value('gh-surface', i);
+    const modelElevation = Number.isFinite(surfaceHeight) && surfaceHeight >= -500 && surfaceHeight <= 9000 ? surfaceHeight : null;
+    const levels = pressureLevels.map(level => ({
+      height: value('gh-' + level, i),
+      temperature: toCelsius(value('temp-' + level, i), data.units?.['temp-' + level]),
+      dewPoint: toCelsius(value('dewpoint-' + level, i), data.units?.['dewpoint-' + level]),
+    }));
+    rows.push({ time, temperature, dewPoint, wind, visibility, modelElevation, levels, risk: diagnoseFog(temperature, dewPoint, wind) });
   }
   return { rows, runTime };
 }

@@ -7,3 +7,9 @@ The diagnosis uses the model's near-surface temperature and dew point spread and
 Switch off Map shading to view Windy's native map layer. The overlay is transparent at low likelihood and in areas with missing data. Coverage messages identify missing inputs.
 
 Run `npm install`, `npm test`, and `npm run build`.
+
+## Actual terrain
+
+The Actual terrain toggle is on by default. At map zoom 8 and closer, the overlay uses the same Terrarium elevation source as Wintry Forecast and local Windy profiles from the same model run and valid time. At a selected point, the elevation is from Windy's elevation lookup. The model surface and valid above-ground profile levels bracket the derived estimate. Below model ground, across unsupported profile gaps, or for elevation differences over 700 m, the plugin falls back to the model-surface estimate. Differences within 20 m retain the surface values. Wind and visibility stay at the model values, and the point output shows the source values and derived estimates separately.
+
+This correction accounts for resolved vertical temperature and moisture gradients. It does not explicitly model subgrid cold pools, surface moisture, or fog microphysics.

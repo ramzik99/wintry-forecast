@@ -8,16 +8,19 @@
   import { applyUrlTemplate } from '@windy/tileHelpers';
   import { fetchImageBlob, extractTileHeader } from '@windy/tileLayerSource';
   import { rawDataToCanvasImageSource, getImageData } from '@windy/imageFetch';
-  import { getMeteogramForecastData } from '@windy/fetch';
+  import { getElevation, getMeteogramForecastData } from '@windy/fetch';
   import config from './pluginConfig';
   import { mountControllerDock } from './controllerDock.mjs';
   import { HOUR, LEVELS, nearestRow, pointForecast } from './fog.mjs';
+  import { createTerrainSupport, TERRAIN_MIN_ZOOM } from './terrainSupport';
+  import { terrainOffset, diagnoseAtTerrain } from './terrainFog.mjs';
   import { loadFogGrid } from './fogMap.mjs';
   import { createWindyTileReader } from './windyTileReader.mjs';
 
   type Coordinate = { lat: number; lon: number };
   let panel: HTMLDivElement;
   let canvas: HTMLCanvasElement;
+  let terrainEnabled = true, zoom = 0;
   let shading = true, minimized = false, mapLoading = false, pointLoading = false;
   let product = '', timestamp = Date.now(), mapError = '', pointError = '';
   let frame: any = null, rows: any[] = [], current: any = null;
@@ -28,7 +31,9 @@
   let timestampListener: any, productListener: any;
   let active = false;
   let outlook: any[] = [];
-  let pointRun: number | null = null;
+  let pointRun: number | null = null, actualElevation: number | null = null;
+  const terrainSupport = createTerrainSupport((model, coordinate, signal) =>
+    getMeteogramForecastData(model, { ...coordinate, step: 1 }, undefined, { abortSignal: signal }));
 
   const local = (time: number) => new Date(time).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const utc = (time: number) => new Date(time).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
@@ -37,6 +42,7 @@
   const distance = (value: number) => value < 1000 ? Math.round(value) + ' m' : (value / 1000).toFixed(1) + ' km';
   $: current = nearestRow(rows, timestamp);
   $: outlook = current ? rows.filter(row => row.time >= current.time && row.time <= current.time + 24 * HOUR) : [];
+  $: estimate = current && terrainEnabled ? current.estimate : current;
   $: modelLabel = products[product]?.modelName ?? (product.toUpperCase() || 'Unavailable');
 
   function mountLoading(element: HTMLElement) {
@@ -55,6 +61,7 @@
 
   function scheduleMap() {
     clearMap();
+    zoom = map.getZoom();
     mapError = '';
     if (!active || !shading) return;
     mapLoading = true;
@@ -68,7 +75,8 @@
     const reader = createWindyTileReader({ fetchImageBlob, extractTileHeader, decodeImage: rawDataToCanvasImageSource, readPixels: getImageData });
     try {
       const next = await loadFogGrid({ map, models: products, modelId: product, timestamp,
-        createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal });
+        createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal,
+        terrain: terrainEnabled ? terrainSupport.prepare : null });
       if (request.signal.aborted || mapRequest !== request) return;
       canvas.width = next.cols;
       canvas.height = next.rows;
@@ -76,6 +84,7 @@
       if (!ctx) throw new Error('Map shading is unavailable on this device.');
       ctx.putImageData(new ImageData(next.image, next.cols, next.rows), 0, 0);
       canvas.dataset.windSamples = String(next.windy);
+      canvas.dataset.terrainAdjusted = String(next.adjusted);
       canvas.hidden = false;
       frame = next;
     } catch (error) {
@@ -95,6 +104,14 @@
     else { clearMap(); mapError = ''; }
   }
 
+  async function fetchElevation(coordinate: Coordinate, signal: AbortSignal): Promise<number | null> {
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+    try {
+      const response: any = await getElevation(coordinate.lat, coordinate.lon, { abortSignal: limit });
+      return [response?.data, response?.data?.data, response?.value].find(value => typeof value === 'number' && Number.isFinite(value)) ?? null;
+    } catch { return null; }
+  }
+
   async function loadPoint() {
     pointRequest?.abort();
     if (!active || !location) return;
@@ -102,15 +119,20 @@
     pointRequest = request;
     rows = [];
     pointRun = null;
+    actualElevation = null;
     pointError = '';
     pointLoading = true;
     const timeout = setTimeout(() => { request.abort(); if (pointRequest === request) { pointRequest = null; pointLoading = false; pointError = 'Point forecast timed out. Tap Refresh to retry.'; } }, 15_000);
     try {
-      const response = await getMeteogramForecastData(product, { ...location, step: 1 }, undefined, { abortSignal: request.signal });
+      const [response, elevation] = await Promise.all([
+        getMeteogramForecastData(product, { ...location, step: 1 }, undefined, { abortSignal: request.signal }),
+        fetchElevation(location, request.signal),
+      ]);
       if (pointRequest !== request || request.signal.aborted) return;
       const result = pointForecast(response);
       if (!result.rows.some(row => row.risk)) throw new Error('Temperature or dew point is unavailable for this model and location.');
-      rows = result.rows;
+      rows = result.rows.map(raw => ({ ...raw, estimate: diagnoseAtTerrain(raw, terrainOffset(raw, elevation)) }));
+      actualElevation = elevation;
       pointRun = result.runTime;
     } catch (error) {
       if (pointRequest === request && !request.signal.aborted) pointError = error instanceof Error ? error.message : 'Point forecast unavailable.';
@@ -136,6 +158,7 @@
     pointError = '';
     rows = [];
     pointRun = null;
+    actualElevation = null;
     location = null;
   }
 
@@ -186,6 +209,7 @@
     if (timestampListener != null) store.off(timestampListener);
     if (productListener != null) store.off(productListener);
     canvas?.remove();
+    terrainSupport.destroy();
     disposeDock();
     panel?.remove();
   });
@@ -205,17 +229,27 @@
       </header>
       <div class="toolbar">
         <label><input type="checkbox" bind:checked={shading} on:change={toggleShading} /> Map shading</label>
-        <button type="button" class="refresh" on:click={refresh}>Refresh</button>
+        <button type="button" class="refresh" on:click={() => { terrainSupport.retry(); refresh(); }}>Refresh</button>
       </div>
+      <label class="terrain-switch"><input type="checkbox" bind:checked={terrainEnabled} on:change={toggleShading} /> Actual terrain</label>
       {#if shading}
-        <div class="legend" aria-label="Map shading legend">
-          <span><i class="elevated"></i> Elevated</span>
-          <span><i class="high"></i> High</span>
+        <div class="fog-key" aria-label="Fog likelihood colours">
+          <span><i aria-hidden="true"></i> Elevated</span>
+          <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
         </div>
         {#if mapError}
           <p class="message warning" role="status">{mapError}</p>
         {:else if frame}
           <p class="message" data-testid="fog-map-ready">{local(frame.valid)}{frame.elevated ? '' : ' · No elevated likelihood in sampled area'}</p>
+          {#if terrainEnabled}
+            {#if zoom < TERRAIN_MIN_ZOOM}
+              <p class="message">Model terrain · zoom in for actual terrain shading.</p>
+            {:else if frame.adjusted}
+              <p class="message" data-testid="fog-terrain-map">Actual terrain adjusted{frame.adjusted + frame.similar < frame.available ? ' where supported · model fallback elsewhere' : ''}.</p>
+            {:else}
+              <p class="message">Model surface · no supported elevation adjustment in view.</p>
+            {/if}
+          {/if}
           {#if frame.available < frame.cols * frame.rows || frame.windy < frame.available}
             <p class="message">Some areas have limited model coverage.</p>
           {/if}
@@ -233,16 +267,29 @@
             <p role="status" class="message warning">{pointError}</p>
           {:else if current}
             <div class="point-result" data-testid="fog-point-ready">
-              <strong style:color={current.risk ? LEVELS[current.risk.level].color : undefined}>{current.risk ? LEVELS[current.risk.level].label + ' likelihood' : 'Likelihood unavailable'}</strong>
+              <strong style:color={estimate?.risk ? LEVELS[estimate.risk.level].color : undefined}>{estimate?.risk ? LEVELS[estimate.risk.level].label + ' likelihood' : 'Likelihood unavailable'}</strong>
               <time datetime={new Date(current.time).toISOString()}>{local(current.time)}</time>
             </div>
-            <dl>
+            {#if terrainEnabled}
+              <p class="message" data-testid="fog-terrain-point">{estimate.terrain === 'adjusted' ? 'Actual terrain estimate' : estimate.terrain === 'similar' ? 'Actual and model elevations are similar' : 'Model surface estimate · terrain correction unavailable'}</p>
+            {/if}
+            {#if actualElevation !== null || current.modelElevation !== null}
+              <p class="message" data-testid="fog-point-elevation">Actual terrain {actualElevation === null ? '—' : Math.round(actualElevation) + ' m'} · Model {current.modelElevation === null ? '—' : Math.round(current.modelElevation) + ' m'}</p>
+            {/if}
+            <dl data-testid="fog-raw-values">
               <div><dt>Temperature</dt><dd>{temp(current.temperature)}</dd></div>
               <div><dt>Dew point</dt><dd>{temp(current.dewPoint)}</dd></div>
               <div><dt>T − Td</dt><dd>{temp(current.risk?.spread ?? null)}</dd></div>
               <div><dt>Wind</dt><dd>{speed(current.wind)}</dd></div>
               {#if current.visibility !== null}<div><dt>Model visibility</dt><dd>{distance(current.visibility)}</dd></div>{/if}
             </dl>
+            {#if terrainEnabled && estimate.terrain === 'adjusted'}
+              <dl class="adjusted-values" aria-label="Terrain-adjusted values">
+                <div><dt>Adjusted temperature</dt><dd>{temp(estimate.temperature)}</dd></div>
+                <div><dt>Adjusted dew point</dt><dd>{temp(estimate.dewPoint)}</dd></div>
+                <div><dt>Adjusted T − Td</dt><dd>{temp(estimate.risk?.spread ?? null)}</dd></div>
+              </dl>
+            {/if}
             <details>
               <summary>Next 24 hours</summary>
               {#if pointRun}<p class="message">Point model run {utc(pointRun)}</p>{/if}
@@ -251,7 +298,8 @@
                   <thead><tr><th scope="col">Valid time</th><th scope="col">T − Td</th><th scope="col">Likelihood</th></tr></thead>
                   <tbody>
                     {#each outlook as row (row.time)}
-                      <tr><td><button type="button" on:click={() => store.set('timestamp', row.time)}>{local(row.time)}</button></td><td>{temp(row.risk?.spread ?? null)}</td><td style:color={row.risk ? LEVELS[row.risk.level].color : undefined}>{row.risk ? LEVELS[row.risk.level].label : '—'}</td></tr>
+                      {@const shown = terrainEnabled ? row.estimate : row}
+                      <tr><td><button type="button" on:click={() => store.set('timestamp', row.time)}>{local(row.time)}</button></td><td>{temp(shown.risk?.spread ?? null)}</td><td style:color={shown.risk ? LEVELS[shown.risk.level].color : undefined}>{shown.risk ? LEVELS[shown.risk.level].label : '—'}{terrainEnabled && shown.terrain === 'adjusted' ? ' · adjusted' : ''}</td></tr>
                     {/each}
                   </tbody>
                 </table>
@@ -266,7 +314,7 @@
       </div>
       <details class="method">
         <summary>How likelihood is estimated</summary>
-        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Local fog can vary within a model grid cell.</p>
+        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. The actual terrain estimate uses Windy’s vertical temperature and dew-point profile where the local height is bracketed. The model input values, wind and visibility are shown as supplied. Local fog can vary within a model grid cell.</p>
       </details>
     </section>
   {/if}
@@ -285,10 +333,12 @@
   label{display:flex;align-items:center;gap:7px;cursor:pointer}
   input{accent-color:#75d7e1;margin:0;width:16px;height:16px}
   .refresh{font-size:11px}
-  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 0;color:#d5e0f3;font-size:11px}
-  .legend span{display:flex;align-items:center;gap:5px}
-  i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
-  i.high{background:#c68aee}
+  .terrain-switch{margin-top:6px}
+  .fog-key{position:static;display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 0;padding:0;background:transparent;font-size:11px;font-weight:600}
+  .fog-key span{display:flex;align-items:center;gap:5px;color:#dbe9fa;background:transparent}
+  .fog-key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
+  .fog-key .fog-key-high{background:#c68aee}
+  .adjusted-values{padding-top:5px;border-top:1px solid #3a4a62;color:#c9f1f5}
   p{margin:0}.message{color:#b0c5db;font-size:11px;margin:6px 0 0}.warning{color:#ffd39c}.pick{font-size:12px}
   .point{border-top:1px solid #3a4a62;margin-top:9px;padding-top:8px}
   .point-head strong{font-size:12px;color:#c8d8eb}
