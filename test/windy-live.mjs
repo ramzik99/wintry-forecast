@@ -53,7 +53,16 @@ try {
       await page.evaluate(()=>window.fogHost.svelteApp.onopen({lat:52.08,lon:5.14}));
       await page.getByTestId('fog-point-ready').waitFor({timeout:30_000});
       const panel = page.getByRole('region',{name:'Fog Forecast'});
-      assert.match(await panel.innerText(), /Temperature\s+-?[\d.]+ °C\s+Dew point\s+-?[\d.]+ °C/);
+      const comparison = panel.getByRole('table',{name:'Raw and terrain-adjusted point forecast'});
+      assert.deepEqual(await comparison.getByRole('columnheader').allTextContents(), ['Field','Raw model','Terrain-adjusted']);
+      for (const field of ['Temperature','Dew point','T − Td','Fog likelihood']) {
+        const cells = comparison.getByRole('row').filter({has:page.getByRole('rowheader',{name:field,exact:true})}).getByRole('cell');
+        assert.equal(await cells.count(),2);
+        assert.notEqual(await cells.first().innerText(),'—');
+        const diagnosis = await panel.getByTestId('fog-terrain-point').innerText();
+        if (diagnosis.includes('similar')) assert.equal(await cells.nth(1).innerText(),await cells.first().innerText());
+        if (diagnosis.includes('Model-surface')) assert.equal(await cells.nth(1).innerText(),'—');
+      }
       assert.equal(await panel.getByRole('checkbox').count(),0);
       await panel.getByTestId('fog-terrain-point').waitFor();
       await panel.getByText('Next 24 hours',{exact:true}).click();

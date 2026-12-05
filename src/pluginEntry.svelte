@@ -255,6 +255,7 @@
           {:else if pointError}
             <p role="status" class="message warning">{pointError}</p>
           {:else if current}
+            {@const terrainValue = estimate.terrain === 'unavailable' ? null : estimate}
             <div class="point-result" data-testid="fog-point-ready">
               <strong style:color={estimate?.risk ? LEVELS[estimate.risk.level].color : undefined}>{estimate?.risk ? LEVELS[estimate.risk.level].label + ' likelihood' : 'Likelihood unavailable'}</strong>
               <time datetime={new Date(current.time).toISOString()}>{local(current.time)}</time>
@@ -263,20 +264,22 @@
             {#if actualElevation !== null || current.modelElevation !== null}
               <p class="message" data-testid="fog-point-elevation">Actual terrain {actualElevation === null ? '—' : Math.round(actualElevation) + ' m'} · Model {current.modelElevation === null ? '—' : Math.round(current.modelElevation) + ' m'}</p>
             {/if}
-            <dl data-testid="fog-raw-values">
-              <div><dt>Temperature</dt><dd>{temp(current.temperature)}</dd></div>
-              <div><dt>Dew point</dt><dd>{temp(current.dewPoint)}</dd></div>
-              <div><dt>T − Td</dt><dd>{temp(current.risk?.spread ?? null)}</dd></div>
-              <div><dt>Wind</dt><dd>{speed(current.wind)}</dd></div>
-              {#if current.visibility !== null}<div><dt>Model visibility</dt><dd>{distance(current.visibility)}</dd></div>{/if}
-            </dl>
-            {#if estimate.terrain === 'adjusted'}
-              <dl class="adjusted-values" aria-label="Terrain-adjusted values">
-                <div><dt>Adjusted temperature</dt><dd>{temp(estimate.temperature)}</dd></div>
-                <div><dt>Adjusted dew point</dt><dd>{temp(estimate.dewPoint)}</dd></div>
-                <div><dt>Adjusted T − Td</dt><dd>{temp(estimate.risk?.spread ?? null)}</dd></div>
-              </dl>
-            {/if}
+            <table class="comparison" aria-label="Raw and terrain-adjusted point forecast">
+              <thead>
+                <tr><th scope="col">Field</th><th scope="col">Raw model</th><th scope="col">Terrain-adjusted</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Temperature</th><td>{temp(current.temperature)}</td><td>{temp(terrainValue?.temperature ?? null)}</td></tr>
+                <tr><th scope="row">Dew point</th><td>{temp(current.dewPoint)}</td><td>{temp(terrainValue?.dewPoint ?? null)}</td></tr>
+                <tr><th scope="row">T − Td</th><td>{temp(current.risk?.spread ?? null)}</td><td>{temp(terrainValue?.risk?.spread ?? null)}</td></tr>
+                <tr>
+                  <th scope="row">Fog likelihood</th>
+                  <td style:color={current.risk ? LEVELS[current.risk.level].color : undefined}>{current.risk ? LEVELS[current.risk.level].label : '—'}</td>
+                  <td style:color={terrainValue?.risk ? LEVELS[terrainValue.risk.level].color : undefined}>{terrainValue?.risk ? LEVELS[terrainValue.risk.level].label : '—'}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="message point-weather">Model wind {speed(current.wind)}{#if current.visibility !== null} · Visibility {distance(current.visibility)}{/if}</p>
             <details>
               <summary>Next 24 hours</summary>
               {#if pointRun}<p class="message">Point model run {utc(pointRun)}</p>{/if}
@@ -301,7 +304,7 @@
       </div>
       <details class="method">
         <summary>How likelihood is estimated</summary>
-        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. The actual terrain estimate uses Windy’s vertical temperature and dew-point profile where the local height is bracketed. The model input values, wind and visibility are shown as supplied. Local fog can vary within a model grid cell.</p>
+        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. The raw model column shows Windy’s surface values. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
       </details>
     </section>
   {/if}
@@ -321,13 +324,16 @@
   .fog-key span{display:flex;align-items:center;gap:5px;color:#dbe9fa;background:transparent}
   .fog-key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
   .fog-key .fog-key-high{background:#c68aee}
-  .adjusted-values{padding-top:5px;border-top:1px solid #3a4a62;color:#c9f1f5}
   p{margin:0}.message{color:#b0c5db;font-size:11px;margin:6px 0 0}.warning{color:#ffd39c}.pick{font-size:12px}
   .point{border-top:1px solid #3a4a62;margin-top:9px;padding-top:8px}
   .point-head strong{font-size:12px;color:#c8d8eb}
   .point-result{margin:8px 0 4px}.point-result time{color:#b8cbe0;font-size:10px}
-  dl{margin:4px 0 2px;display:grid;grid-template-columns:1fr 1fr;gap:3px 12px}
-  dt{font-size:10px;color:#b0c5db}dd{margin:0;font-variant-numeric:tabular-nums}
+  .comparison{margin-top:6px}
+  .comparison th,.comparison td{padding:4px 3px}
+  .comparison tbody th{font-weight:500;color:#c9d8eb}
+  .comparison thead th:last-child,.comparison tbody td:last-child{color:#c9f1f5}
+  .comparison thead th:not(:first-child),.comparison td{text-align:right}
+  .point-weather{font-variant-numeric:tabular-nums}
   details{margin:7px 0 0}summary{cursor:pointer;color:#bfddf0;font-size:11px}
   .method p{font-size:11px;color:#b0c5db;margin:5px 0 0}
   .table-wrap{max-height:190px;overflow:auto}

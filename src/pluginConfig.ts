@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
   name: 'windy-plugin-fog-forecast',
-  version: '1.1.1',
+  version: '1.1.2',
   icon: '🌫️',
   title: 'Fog Forecast',
   description: 'Map shading and point forecasts using temperature, dew point and near-surface wind.',
