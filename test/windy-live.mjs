@@ -46,6 +46,9 @@ try {
       await page.waitForFunction(() => document.querySelector('[data-testid="fog-map-ready"]') || document.querySelector('.fog-panel .warning'), null, {timeout:45_000});
       assert.equal(await page.getByTestId('fog-map-ready').count(),1,await page.locator('.fog-panel').innerText());
       assert.ok(await canvas.isVisible());
+      assert.equal(await canvas.evaluate(el => getComputedStyle(el).imageRendering),'pixelated');
+      assert.ok(await canvas.evaluate(el=>el.width > 128 && el.height > 96));
+      assert.equal(await page.getByText('No estimate',{exact:true}).count(),1);
       assert.ok(Number(await canvas.getAttribute('data-terrain-samples')) > 0);
       assert.ok(Number(await canvas.getAttribute('data-wind-samples')) > 0, 'ECMWF map data must include wind samples');
       const key = await page.locator('.fog-key').evaluate(el => ({

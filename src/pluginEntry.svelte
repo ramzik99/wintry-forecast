@@ -14,6 +14,7 @@
   import { HOUR, LEVELS, nearestRow, pointForecast } from './fog.mjs';
   import { createTerrainSupport, TERRAIN_MIN_ZOOM } from './terrainSupport';
   import { terrainOffset, diagnoseAtTerrain } from './terrainFog.mjs';
+  import { renderFogRaster } from './fogRaster.mjs';
   import { loadFogGrid } from './fogMap.mjs';
   import { createWindyTileReader } from './windyTileReader.mjs';
 
@@ -78,14 +79,15 @@
         createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal,
         terrain: terrainSupport.prepare });
       if (request.signal.aborted || mapRequest !== request) return;
-      canvas.width = next.cols;
-      canvas.height = next.rows;
+      const raster = renderFogRaster(next, next.viewport.x, next.viewport.y);
+      canvas.width = raster.width;
+      canvas.height = raster.height;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Map shading is unavailable on this device.');
-      ctx.putImageData(new ImageData(next.image, next.cols, next.rows), 0, 0);
+      ctx.putImageData(new ImageData(raster.image, raster.width, raster.height), 0, 0);
       canvas.dataset.windSamples = String(next.windy);
       canvas.dataset.terrainSamples = String(next.available);
-      canvas.hidden = next.available === 0;
+      canvas.hidden = false;
       frame = next;
     } catch (error) {
       if (mapRequest === request && !request.signal.aborted) mapError = error instanceof Error ? error.message : 'Map forecast unavailable.';
@@ -172,7 +174,7 @@
     canvas = document.createElement('canvas');
     canvas.dataset.fogForecastMap = '';
     canvas.setAttribute('aria-hidden', 'true');
-    Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '0' });
+    Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '0', imageRendering: 'pixelated' });
     canvas.hidden = true;
     const surface = map.getContainer().querySelector('.maplibregl-canvas-container') || map.getContainer();
     surface.appendChild(canvas);
@@ -227,19 +229,23 @@
       <div class="fog-key" aria-label="Fog likelihood colours">
         <span><i aria-hidden="true"></i> Elevated</span>
         <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
+        <span><i class="fog-key-low" aria-hidden="true"></i> Low</span>
+        {#if frame && frame.available < frame.cols * frame.rows}
+          <span><i class="fog-key-unknown" aria-hidden="true"></i> No estimate</span>
+        {/if}
       </div>
       {#if zoom < TERRAIN_MIN_ZOOM}
         <p class="message" data-testid="fog-zoom-hint">Zoom in for terrain-adjusted shading.</p>
       {:else if mapError}
         <p class="message warning" role="status">{mapError}</p>
       {:else if frame}
-        <p class="message" data-testid="fog-map-ready">{local(frame.valid)}</p>
+        <p class="message" data-testid="fog-map-ready">Valid {local(frame.valid)}</p>
         {#if !frame.available}
           <p class="message">Terrain-adjusted fog forecast unavailable in this view.</p>
         {:else}
           {#if !frame.elevated}<p class="message">Low fog likelihood in sampled areas.</p>{/if}
-          {#if frame.available < frame.cols * frame.rows}
-            <p class="message">Unshaded areas may lack terrain coverage.</p>
+          {#if frame.windy < frame.available}
+            <p class="message">Some forecasts lack wind data.</p>
           {/if}
         {/if}
       {/if}
@@ -293,7 +299,7 @@
       </div>
       <details class="method">
         <summary>How likelihood is estimated</summary>
-        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. Unshaded areas can include locations with insufficient terrain data. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
+        <p>Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. A clear map background within the forecast view means low likelihood. Hatching marks locations where a terrain-adjusted estimate is unavailable. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
       </details>
     </section>
   {/if}
@@ -309,10 +315,12 @@
   button{background:#21324b;color:#edf4ff;border:1px solid #52627c;border-radius:6px;padding:4px 8px;font:inherit;cursor:pointer}
   button:focus-visible,summary:focus-visible{outline:2px solid #8ce5ee;outline-offset:2px}
   .minimize{min-width:30px}.restore{padding:8px 12px}.refresh{font-size:11px}
-  .fog-key{position:static;display:flex;flex-wrap:wrap;gap:14px;margin:8px 0 0;padding:0;background:transparent;font-size:11px;font-weight:600}
+  .fog-key{position:static;display:flex;flex-wrap:wrap;gap:5px 11px;margin:8px 0 0;padding:0;background:transparent;font-size:11px;font-weight:600}
   .fog-key span{display:flex;align-items:center;gap:5px;color:#dbe9fa;background:transparent}
   .fog-key i{display:inline-block;width:10px;height:10px;border-radius:2px;background:#59cad9}
   .fog-key .fog-key-high{background:#c68aee}
+  .fog-key .fog-key-low{background:transparent;box-shadow:inset 0 0 0 1px #8395ab}
+  .fog-key .fog-key-unknown{background:repeating-linear-gradient(135deg,#ced4dc 0 1px,#425266 1px 4px)}
   p{margin:0}.message{color:#b0c5db;font-size:11px;margin:6px 0 0}.warning{color:#ffd39c}.pick{font-size:12px}
   .point{border-top:1px solid #3a4a62;margin-top:9px;padding-top:8px}
   .point-head strong{font-size:12px;color:#c8d8eb}

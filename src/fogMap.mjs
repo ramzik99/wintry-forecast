@@ -1,5 +1,6 @@
-import { diagnoseFog, instant, LEVELS, toCelsius } from './fog.mjs';
+import { diagnoseFog, instant, toCelsius } from './fog.mjs';
 import { diagnoseAtTerrain } from './terrainFog.mjs';
+import { UNAVAILABLE } from './fogRaster.mjs';
 import { channelAt } from './windyTileReader.mjs';
 
 const wrap = lon => ((lon + 180) % 360 + 360) % 360 - 180;
@@ -55,7 +56,7 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
   const points = Array.from({ length: cols * rows }, (_, i) => map.containerPointToLatLng([
     (i % cols + 0.5) / cols * pixelSize.x, (Math.floor(i / cols) + 0.5) / rows * pixelSize.y,
   ]));
-  const image = new Uint8ClampedArray(cols * rows * 4);
+  const classes = new Uint8Array(cols * rows).fill(UNAVAILABLE);
   const requests = new Map();
   const rawSamples = Array(points.length).fill(null);
   let next = 0, available = 0, windy = 0, elevated = 0;
@@ -97,7 +98,7 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
     available++;
     if (risk.hasWind) windy++;
     if (risk.level) elevated++;
-    image.set(LEVELS[risk.level].rgba, i * 4);
+    classes[i] = risk.level;
   }
-  return { image, rows, cols, available, windy, elevated, valid, run };
+  return { classes, rows, cols, available, windy, elevated, valid, run, viewport: pixelSize };
 }

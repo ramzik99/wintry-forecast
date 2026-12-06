@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diagnoseFog, instant, nearestRow, pointForecast, toCelsius, HOUR } from '../src/fog.mjs';
 import { terrainOffset, diagnoseAtTerrain, blendedOffset } from '../src/terrainFog.mjs';
+import { renderFogRaster, UNAVAILABLE } from '../src/fogRaster.mjs';
 import { loadFogGrid } from '../src/fogMap.mjs';
 
 test('fog likelihood uses the surface spread and wind without treating missing data as dry', () => {
@@ -58,11 +59,11 @@ test('map grid collocates native fields and uses both wind components', async ()
   assert.equal(grid.windy, 25);
   assert.equal(grid.elevated, 25);
   assert.equal(grid.valid, valid);
-  assert.deepEqual([...grid.image.slice(0, 4)], [172, 79, 228, 204]);
+  assert.equal(grid.classes[0], 2);
   options.models.ecmwf.overlays.pop();
   const weak = await loadFogGrid(options);
   assert.equal(weak.windy, 0);
-  assert.deepEqual([...weak.image.slice(0, 4)], [57, 207, 227, 148]);
+  assert.equal(weak.classes[0], 1);
 });
 
 test('different forecast frames and model fallback are rejected', async () => {
@@ -99,7 +100,7 @@ test('terrain offsets use an inversion and leave the source sample alone', () =>
   assert.equal(blendedOffset([raw,null,null,raw], 0.5, 0.5, 2, 1100), null);
 });
 
-test('terrain-only shading leaves unsupported cells transparent', async () => {
+test('terrain-only classification distinguishes unsupported cells from low likelihood', async () => {
   const complete = await loadFogGrid(fixture());
   const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.4
     ? {temperature:2,dewPoint:0}
@@ -107,10 +108,28 @@ test('terrain-only shading leaves unsupported cells transparent', async () => {
   assert.equal(adjusted.available, 15);
   assert.equal(adjusted.elevated, 5);
   assert.equal(complete.elevated, 25);
-  assert.deepEqual([...adjusted.image.slice(0,4)], [0,0,0,0]);
-  assert.equal(adjusted.image[2 * 4 + 3], complete.image[3]);
-  assert.equal(adjusted.image[3 * 4 + 3], 0);
+  assert.deepEqual([...adjusted.classes.slice(0,5)], [0,0,2,UNAVAILABLE,UNAVAILABLE]);
   const missing = await loadFogGrid({...fixture(), terrain:async()=>null});
   assert.equal(missing.available, 0);
-  assert.ok(missing.image.every(channel=>channel === 0));
+  assert.ok(missing.classes.every(value=>value === UNAVAILABLE));
+});
+
+test('forecast raster keeps categorical edges and confines hatching to missing cells', () => {
+  const frame = { cols:4, rows:1, classes:new Uint8Array([0, 1, 2, UNAVAILABLE]) };
+  const result = renderFogRaster(frame, 40, 13);
+  const { image, width, height } = result;
+  const pixel = (x,y) => [...image.slice((y*width+x)*4,(y*width+x)*4+4)];
+  assert.equal(width,40);
+  assert.equal(height,13);
+  for(let y=0;y<height;y++){
+    assert.deepEqual(pixel(9,y), [0,0,0,0]);
+    assert.deepEqual(pixel(10,y), [57,207,227,148]);
+    assert.deepEqual(pixel(19,y), [57,207,227,148]);
+    assert.deepEqual(pixel(20,y), [172,79,228,204]);
+    assert.deepEqual(pixel(29,y), [172,79,228,204]);
+    assert.deepEqual(pixel(39,y), y===0 ? [25,25,25,78] : y===1 ? [240,240,240,63] : [0,0,0,0]);
+  }
+  const large = renderFogRaster(frame, 3840, 2160);
+  assert.equal(large.width,1600);
+  assert.equal(large.height,900);
 });
