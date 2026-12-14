@@ -8,6 +8,7 @@ const config: ExternalPluginConfig = {
   description: 'Estimated 5 cm temperature and frost outlook over short grass.',
   author: 'Ramzi Kandah',
   repository: 'https://github.com/ramzik99/wintry-forecast/tree/frost-forecast',
+  private: true,
   desktopUI: 'embedded',
   mobileUI: 'small',
   addToContextmenu: true,
