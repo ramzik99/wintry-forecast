@@ -98,7 +98,7 @@
     active={};marker?.remove();layer?.remove();
   });
 </script>
-<section>
+<section aria-label="Grass frost forecast" tabindex="0">
   <header>Grass frost <span>5 cm · °C</span></header>
   <small>ECMWF 0.25° · {stamp(time)} · device time</small>
   {#if site}<small>{coord(site)} · Tap map to move</small>{/if}
@@ -108,7 +108,7 @@
     {:else if d}
       <div class="value" style:background={d.color}><strong>{fmt(d.t)}</strong>{d.label}</div>
       <div class="pair"><span>2 m air <b>{fmt(d.air)}</b></span><span>Surface <b>{fmt(d.skin)}</b></span></div>
-      <div class="pair"><span>Wind {d.wind??'—'} m/s</span><span>Cloud {d.cloud??'—'}%</span></div>
+      <div class="pair"><span>Wind {d.wind?.toFixed(1)??'—'} m/s</span><span>Cloud {d.cloud??'—'}%</span></div>
       {#if d.skin<=0}<p>{d.ice===null?'Moisture unknown':d.ice?'Hoar frost possible':'Dry freeze possible'} · Frost point {fmt(d.fp)}</p>{/if}
     {:else}No data for this hour. Choose a time within the next seven days.{/if}
     {#if summary}
@@ -118,7 +118,7 @@
         {#if summary.first}
           <button on:click={()=>store.set('timestamp',summary.first.time)}>First ≤0° · {stamp(summary.first.time)} ↗</button>
         {/if}
-        <small>{summary.freezes} hourly samples at or below 0°C</small>
+        <small>{summary.freezes} hours ≤ 0°C</small>
       </article>
     {/if}
   </div>
@@ -128,16 +128,55 @@
     {#if regionError}<small>{regionError}</small>{/if}
     {#if field.length}<small>Grid at zoom 7+ · Interpret over land only · Blank if missing</small>{/if}
   {/if}
-  <footer>Experimental estimate over short grass. Local frost pockets may be missed. Coordinates sent to <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</footer>
+  <footer>Experimental · May miss frost pockets. Coordinates sent to <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>.</footer>
 </section>
 <style>
-  section{width:270px;max-width:90vw;max-height:72vh;overflow:auto;padding:14px;border-radius:14px;background:#112337;color:#f5fbff;font:14px/1.5 system-ui;box-shadow:0 4px 18px #0003}
-  header,.pair,.value{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  header{font-size:19px;font-weight:700}
-  header span,small,footer{display:block;color:#bdd4e6;font-size:12px}
-  .value{padding:8px 12px;border-radius:10px;margin:10px 0;font-weight:600}
-  strong{font-size:30px}article{border-block:1px solid #365066;margin:10px 0;padding:8px 0}
-  button{cursor:pointer;background:#264560;color:white;border:0;border-radius:6px;padding:6px 9px;margin:4px 2px;font:600 13px system-ui}
-  button:hover,button:focus{background:#416884}footer{margin-top:8px}a{color:#87e7ff;text-decoration:underline}
-  @media(max-width:600px){section{max-height:36vh;width:90vw;padding:9px}}
+  /* Move Windy's embedded shell, including its native close button. */
+  :global(#device-desktop #plugin-windy-plugin-frost-forecast){
+    position:fixed!important;inset:76px auto auto 14px!important;
+    top:76px!important;left:14px!important;right:auto!important;bottom:auto!important;
+    width:286px!important;max-width:calc(100vw - 96px)!important;
+    margin:0!important;transform:none!important;border-radius:12px!important;
+    box-shadow:0 5px 20px #0004;
+  }
+  :global(#device-desktop #plugin-windy-plugin-frost-forecast),
+  :global(#device-mobile #plugin-windy-plugin-frost-forecast){
+    height:auto!important;min-height:0!important;max-height:none!important;
+    padding:0!important;overflow:visible!important;background:transparent!important;
+    box-sizing:border-box!important;
+  }
+  section{
+    box-sizing:border-box;width:100%;min-width:0;margin:0;
+    max-height:calc(100vh - 174px);max-height:calc(100dvh - 174px);
+    overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+    scrollbar-color:#60859f #112337;overflow-wrap:anywhere;
+    padding:0 12px 10px;border-radius:12px;background:#112337;color:#f5fbff;
+    font:14px/1.38 system-ui;font-variant-numeric:tabular-nums;
+  }
+  header,.pair,.value{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  header{position:sticky;top:0;background:#112337;padding:9px 30px 5px 0;font-size:17px;font-weight:700}
+  header span,small,footer{display:block;color:#c2d6e7;font-size:12px}
+  .value{padding:6px 10px;border-radius:8px;margin:7px 0;font-weight:600}
+  strong{font-size:26px}p{margin:5px 0}
+  article{border-block:1px solid #365066;margin:7px 0;padding:6px 0}
+  button{cursor:pointer;background:#264560;color:white;border:0;border-radius:7px;max-width:100%;
+    padding:6px 10px;margin:3px 2px 3px 0;min-height:34px;font:600 13px/1.3 system-ui;white-space:normal}
+  article button{display:block;width:100%;text-align:left}
+  button:hover,button:focus-visible{background:#416884}footer{margin-top:6px}a{color:#87e7ff;text-decoration:underline}
+  :global(#device-mobile) section{
+    max-height:38vh;max-height:38dvh;border-radius:0;touch-action:pan-y;
+    padding:0 calc(12px + env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));
+  }
+  :global(#device-mobile) button{min-height:44px}
+  @media(max-width:600px){
+    :global(#device-desktop #plugin-windy-plugin-frost-forecast){left:8px!important;max-width:calc(100vw - 68px)!important}
+    section{font-size:13px}
+    button{min-height:44px}
+  }
+  @media(max-height:480px){
+    :global(#device-desktop #plugin-windy-plugin-frost-forecast){top:60px!important}
+    section{max-height:calc(100vh - 150px);max-height:calc(100dvh - 150px)}
+    header{position:static}
+    :global(#device-mobile) section{max-height:44vh;max-height:44dvh}
+  }
 </style>

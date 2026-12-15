@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
   name: 'windy-plugin-frost-forecast',
-  version: '0.1.0',
+  version: '0.1.1',
   icon: '❄️',
   title: 'Frost forecast',
   description: 'Estimated 5 cm temperature and frost outlook over short grass.',

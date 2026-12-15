@@ -1,6 +1,6 @@
 {
   "name": "windy-plugin-frost-forecast",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Experimental 5 cm temperature and frost outlook over short grass",
   "type": "module",
   "main": "dist/plugin.min.js",

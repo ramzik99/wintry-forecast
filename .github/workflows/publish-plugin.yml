@@ -33,6 +33,7 @@ jobs:
           npm install
           npm test
           npm run build
+          node layout.test.mjs
 
       - name: Verify packaged plugin version
         run: |
