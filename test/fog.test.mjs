@@ -120,7 +120,7 @@ test('terrain-only classification distinguishes unsupported cells from low likel
   assert.ok(missing.classes.every(value=>value === UNAVAILABLE));
 });
 
-test('forecast raster keeps categorical edges and confines hatching to missing cells', () => {
+test('forecast raster keeps categorical edges and confines stippling to missing cells', () => {
   const frame = { cols:4, rows:1, classes:new Uint8Array([0, 1, 2, UNAVAILABLE]) };
   const result = renderFogRaster(frame, 40, 13);
   const { image, width, height } = result;
@@ -133,8 +133,13 @@ test('forecast raster keeps categorical edges and confines hatching to missing c
     assert.deepEqual(pixel(19,y), [57,207,227,148]);
     assert.deepEqual(pixel(20,y), [172,79,228,204]);
     assert.deepEqual(pixel(29,y), [172,79,228,204]);
-    assert.deepEqual(pixel(39,y), y===0 ? [25,25,25,78] : y===1 ? [240,240,240,63] : [0,0,0,0]);
+    assert.deepEqual(pixel(39,y), [0,0,0,0]);
   }
+  assert.deepEqual(pixel(30,0), [0,0,0,0]);
+  const dotted = renderFogRaster(frame, 56, 14);
+  assert.deepEqual([...dotted.image.slice(42*4,43*4)], [228,232,239,77]);
+  const missing = renderFogRaster({cols:1,rows:1,classes:new Uint8Array([UNAVAILABLE]),available:0},56,14);
+  assert.ok(missing.image.every(value=>value===0));
   const large = renderFogRaster(frame, 3840, 2160);
   assert.equal(large.width,1600);
   assert.equal(large.height,900);

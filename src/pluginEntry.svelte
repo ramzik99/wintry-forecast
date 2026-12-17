@@ -14,6 +14,7 @@
   import { HOUR, LEVELS, nearestRow, pointForecast } from './fog.mjs';
   import { createTerrainSupport, TERRAIN_MIN_ZOOM } from './terrainSupport';
   import { terrainOffset, diagnoseAtTerrain } from './terrainFog.mjs';
+  import { fogViewKey, mountFogCanvas, setFogCanvasVisible, sizeFogCanvas } from './fogOverlay.mjs';
   import { renderFogRaster } from './fogRaster.mjs';
   import { loadFogGrid } from './fogMap.mjs';
   import { createWindyTileReader } from './windyTileReader.mjs';
@@ -57,7 +58,7 @@
     mapRequest = null;
     frame = null;
     mapLoading = false;
-    if (canvas) canvas.hidden = true;
+    setFogCanvasVisible(canvas, false);
   }
 
   function scheduleMap() {
@@ -72,6 +73,7 @@
   async function redraw() {
     const request = new AbortController();
     mapRequest = request;
+    const requestedView = fogViewKey(map);
     const timeout = setTimeout(() => { request.abort(); if (mapRequest === request) { mapRequest = null; mapLoading = false; mapError = 'Map forecast timed out. Tap Refresh to retry.'; } }, 20_000);
     const reader = createWindyTileReader({ fetchImageBlob, extractTileHeader, decodeImage: rawDataToCanvasImageSource, readPixels: getImageData });
     try {
@@ -79,7 +81,9 @@
         createParams: createFullRenderingParams, getDataZoom, urlTemplate: applyUrlTemplate, reader, signal: request.signal,
         terrain: terrainSupport.prepare });
       if (request.signal.aborted || mapRequest !== request) return;
+      if (requestedView !== fogViewKey(map)) { scheduleMap(); return; }
       const raster = renderFogRaster(next, next.viewport.x, next.viewport.y);
+      sizeFogCanvas(canvas, next.viewport);
       canvas.width = raster.width;
       canvas.height = raster.height;
       const ctx = canvas.getContext('2d');
@@ -90,7 +94,7 @@
       canvas.dataset.fogRows = String(next.rows);
       canvas.dataset.windSamples = String(next.windy);
       canvas.dataset.terrainSamples = String(next.available);
-      canvas.hidden = false;
+      setFogCanvasVisible(canvas, next.available > 0);
       frame = next;
     } catch (error) {
       if (mapRequest === request && !request.signal.aborted) mapError = error instanceof Error ? error.message : 'Map forecast unavailable.';
@@ -181,10 +185,9 @@
     canvas = document.createElement('canvas');
     canvas.dataset.fogForecastMap = '';
     canvas.setAttribute('aria-hidden', 'true');
-    Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '0', imageRendering: 'pixelated' });
-    canvas.hidden = true;
-    const surface = map.getContainer().querySelector('.maplibregl-canvas-container') || map.getContainer();
-    surface.appendChild(canvas);
+    Object.assign(canvas.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none', zIndex: '0', imageRendering: 'pixelated' });
+    setFogCanvasVisible(canvas, false);
+    mountFogCanvas(canvas, map);
     timestamp = Number(store.get('timestamp')) || Date.now();
     product = String(store.get('product') || '');
     timestampListener = store.on('timestamp', () => { timestamp = Number(store.get('timestamp')); scheduleMap(); });
@@ -247,7 +250,7 @@
             <span><i aria-hidden="true"></i> Elevated</span>
             <span><i class="fog-key-high" aria-hidden="true"></i> High</span>
           {/if}
-          {#if frame.available < frame.cols * frame.rows}
+          {#if frame.available && frame.available < frame.cols * frame.rows}
             <span><i class="fog-key-unknown" aria-hidden="true"></i> No estimate</span>
           {/if}
         </div>
@@ -310,7 +313,7 @@
       </div>
       <details class="method">
         <summary>How likelihood is estimated</summary>
-        <p>{#if frame?.run}Map model run: {utc(frame.run)}. {/if}Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. A clear map background within the forecast view means low likelihood. Hatching marks locations where a terrain-adjusted estimate is unavailable. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
+        <p>{#if frame?.run}Map model run: {utc(frame.run)}. {/if}Small temperature–dew point spreads indicate near-saturation. Wind moderates the estimate. High likelihood requires a spread of 0.5 °C or less and wind at or below 5 m/s. Terrain estimates use the model’s temperature and dew-point profile when it brackets the actual elevation. A clear map background within the forecast view means low likelihood. Faint dots mark locations where a terrain-adjusted estimate is unavailable. If the entire view is unavailable, no shading is drawn. Wind and visibility are model values. Local fog can vary within a model grid cell.</p>
       </details>
     </section>
   {/if}
@@ -336,7 +339,7 @@
   .fog-key i{display:inline-block;width:12px;height:12px;border-radius:3px;background:#39cfe3}
   .fog-key .fog-key-high{background:#ac4fe4}
   .fog-key .fog-key-low{background:transparent;box-shadow:inset 0 0 0 1px #a4b5c9}
-  .fog-key .fog-key-unknown{background:repeating-linear-gradient(135deg,#ced4dc 0 1px,#425266 1px 5px)}
+  .fog-key .fog-key-unknown{background:radial-gradient(circle,#dbe9fa 1px,transparent 1.2px) 0 0/4px 4px,#425266}
   p{margin:0}.message{color:#c4d2e4;font-size:12px;margin:6px 0 0}.warning{color:#ffd39c}
   .point{border-top:1px solid #3a4a62;margin-top:10px;padding-top:7px}
   .point-head strong{font-size:12px;color:#c8d8eb}
