@@ -47,12 +47,24 @@ try {
       if (mobile) assert.ok((await zoomButton.boundingBox()).height >= 44);
       await zoomButton.click();
       await page.waitForFunction(() => W.map.map.getZoom() >= 8);
-      await page.evaluate(()=>W.map.map.setView([46.56,12.10],9,{animate:false}));
+      await page.evaluate(()=>W.map.map.setView([32.021,35.791],9,{animate:false}));
       await page.waitForFunction(() => document.querySelector('[data-testid="fog-map-ready"]') || document.querySelector('.fog-panel .warning'), null, {timeout:45_000});
       assert.equal(await page.getByTestId('fog-map-ready').count(),1,await page.locator('.fog-panel').innerText());
+      if (!Number(await canvas.getAttribute('data-terrain-samples'))) {
+        assert.equal(await canvas.isVisible(), false, 'An unavailable viewport must not paint over Windy');
+        await page.evaluate(()=>W.map.map.setView([46.56,12.10],9,{animate:false}));
+        await page.getByTestId('fog-map-ready').waitFor({timeout:45_000});
+      }
+
       assert.ok(await canvas.isVisible());
       assert.equal(await canvas.evaluate(el => getComputedStyle(el).imageRendering),'pixelated');
       assert.ok(await canvas.evaluate(el=>el.width > 128 && el.height > 96));
+      assert.equal(await canvas.count(),1);
+      const overlayMatchesViewport = await canvas.evaluate(el => {
+        const {x,y} = W.map.map.getSize();
+        return Math.abs(el.clientWidth - x) <= 1 && Math.abs(el.clientHeight - y) <= 1;
+      });
+      assert.ok(overlayMatchesViewport,'The canvas must align with Windy’s CSS-pixel viewport');
       const density = await canvas.evaluate(el => ({
         cols:Number(el.dataset.fogCols), rows:Number(el.dataset.fogRows),
         width:el.clientWidth, height:el.clientHeight,
@@ -61,7 +73,8 @@ try {
       assert.ok(density.width / density.cols <= 6 && density.height / density.rows <= 6,
         'The detailed map should sample at least every six CSS pixels on desktop and mobile');
 
-      assert.equal(await page.getByText('No estimate',{exact:true}).count(),1);
+      const covered = Number(await canvas.getAttribute('data-terrain-samples'));
+      assert.equal(await page.getByText('No estimate',{exact:true}).count(), covered < density.cols * density.rows ? 1 : 0);
       assert.match(await page.getByTestId('fog-map-ready').innerText(), /Valid/);
       assert.ok(Number(await canvas.getAttribute('data-terrain-samples')) > 0);
       assert.ok(Number(await canvas.getAttribute('data-wind-samples')) > 0, 'ECMWF map data must include wind samples');
@@ -111,10 +124,13 @@ try {
         await page.evaluate(z => W.map.map.setView([46.56,12.10],z,{animate:false}), zoom);
         await page.waitForFunction(z => {
           const canvas = document.querySelector('canvas[data-fog-forecast-map]');
-          return !canvas?.hidden && canvas?.dataset.fogZoom === String(z);
+          const ready = document.querySelector('[data-testid="fog-map-ready"]');
+          return !!ready && canvas?.dataset.fogZoom === String(z);
         }, zoom, {timeout:30_000});
         assert.equal(await page.evaluate(() => W.store.get('timestamp')), lockedTime);
         assert.equal(await page.getByTestId('fog-map-ready').count(), 1);
+        const count = Number(await canvas.getAttribute('data-terrain-samples'));
+        assert.equal(await canvas.isVisible(), count > 0, 'A wholly unavailable frame must not shade the basemap');
         await page.screenshot({path:'test-output/fog-'+device+'-zoom-'+zoom+'.png'});
       }
 
