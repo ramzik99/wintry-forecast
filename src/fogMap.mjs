@@ -6,6 +6,9 @@ import { channelAt } from './windyTileReader.mjs';
 const wrap = lon => ((lon + 180) % 360 + 360) % 360 - 180;
 
 export const MAX_FOG_SAMPLES = 60_000;
+// Ask the provider for one source resolution at every map zoom. getDataZoom
+// still honours each model and field's own supported tile resolution.
+export const FOG_FIELD_REFERENCE_ZOOM = 9;
 
 /** Screen-space density, not a claim of finer native model resolution. */
 export function fogGridSize(width, height, zoom) {
@@ -80,9 +83,7 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
   const terrainFrame = terrain({ map, product: modelId, valid, run, signal }).catch(() => null);
   const pixelSize = map.getSize();
   const { cols, rows } = fogGridSize(pixelSize.x, pixelSize.y, map.getZoom());
-  const mapZoom = map.maplibreMap?.getZoom?.() ?? map.getZoom() - 1;
-  const renderZoom = Math.round(Math.max(2, Math.min(10, mapZoom))) + 1;
-  const layer = params => params ? { params, zoom:getDataZoom(params, renderZoom), tiles:new Map() } : null;
+  const layer = params => params ? { params, zoom:getDataZoom(params, FOG_FIELD_REFERENCE_ZOOM), tiles:new Map() } : null;
   const tLayer = layer(temperature), tdLayer = layer(dewPoint), wLayer = layer(wind);
   const classes = new Uint8Array(cols * rows).fill(UNAVAILABLE);
   const rawSamples = Array(classes.length);

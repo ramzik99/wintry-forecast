@@ -1,9 +1,11 @@
 import { pointForecast } from './fog.mjs';
-import { createBlendedOffset } from './terrainFog.mjs';
+import { anchorsForBounds, createAnchoredTerrainOffset } from './terrainAnchors.mjs';
 import { TerrainTiles } from './terrainTiles';
 
 export const TERRAIN_MIN_ZOOM = 8;
-const GRID_SIDE = 3;
+// TerrainTiles requests tiles at reference zoom minus two. Keep the same
+// elevation grid (z7) for every map zoom so a terrain diagnosis cannot jump.
+const MAP_DEM_REFERENCE_ZOOM = 9;
 const PROFILE_TTL = 5 * 60_000;
 
 export function createTerrainSupport(fetchProfile: (product: string, coordinate: {lat:number;lon:number}, signal: AbortSignal) => Promise<unknown>) {
@@ -29,26 +31,23 @@ export function createTerrainSupport(fetchProfile: (product: string, coordinate:
 
   async function prepare({map, product, valid, run, signal}: any) {
     if (map.getZoom() < TERRAIN_MIN_ZOOM || run === null || signal.aborted || destroyed) return null;
-    const size = map.getSize();
     const mapBounds = map.getBounds();
-    const bounds = { south: mapBounds.getSouth(), north: mapBounds.getNorth(), west: mapBounds.getWest(), east: mapBounds.getEast() };
-    const physicalZoom = Math.max(0, Math.min(22, Math.log2(size.x * 360 / (256 * (bounds.east - bounds.west)))));
-    if (!Number.isFinite(physicalZoom)) return null;
-    const demZoom = Math.floor(physicalZoom);
+    const west = mapBounds.getWest(), rawEast = mapBounds.getEast();
+    const east = Math.min(west + 360, rawEast < west ? rawEast + 360 : rawEast);
+    const bounds = { south: mapBounds.getSouth(), north: mapBounds.getNorth(), west, east };
+    if (![bounds.south, bounds.north, west, east].every(Number.isFinite) || east <= west) return null;
     const limit = new AbortController();
     const timeout = setTimeout(() => limit.abort(), 7_000);
     const request = AbortSignal.any([signal, limit.signal]);
-    const coordinates = Array.from({ length: GRID_SIDE ** 2 }, (_, i) => map.containerPointToLatLng([
-      size.x * (i % GRID_SIDE) / (GRID_SIDE - 1), size.y * Math.floor(i / GRID_SIDE) / (GRID_SIDE - 1),
-    ]));
-    let columns: any[] = Array(coordinates.length).fill(null), next = 0;
-    const demLoad = dem.ensure(bounds, demZoom, () => !request.aborted && !destroyed, () => {}).catch(() => false);
-    const meteo = Promise.all(Array.from({length:4}, async () => {
+    const coordinates = anchorsForBounds(bounds);
+    const columns = new Map();
+    let next = 0;
+    const demLoad = dem.ensure(bounds, MAP_DEM_REFERENCE_ZOOM, () => !request.aborted && !destroyed, () => {}).catch(() => false);
+    const meteo = Promise.all(Array.from({length:Math.min(6, coordinates.length)}, async () => {
       while (!request.aborted && !destroyed && next < coordinates.length) {
-        const index = next++;
-        const {lat,lng} = coordinates[index];
-        const result = await profile(product, lat, lng, run, request);
-        if (!request.aborted && result?.runTime === run) columns[index] = result.rows.find(row => row.time === valid) ?? null;
+        const {id,lat,lon} = coordinates[next++];
+        const result = await profile(product, lat, lon, run, request);
+        if (!request.aborted && result?.runTime === run) columns.set(id, result.rows.find(row => row.time === valid) ?? null);
       }
     }));
     let stop: () => void;
@@ -60,8 +59,8 @@ export function createTerrainSupport(fetchProfile: (product: string, coordinate:
     try { await Promise.race([Promise.all([demLoad, meteo]), interrupted]); }
     finally { clearTimeout(timeout); request.removeEventListener('abort', stop!); }
     if (signal.aborted || destroyed) return null;
-    const blend = createBlendedOffset(columns.slice(), GRID_SIDE);
-    return (x: number, y: number, lat: number, lon: number) => blend(x, y, dem.sample(lat, lon, demZoom));
+    const blend = createAnchoredTerrainOffset(columns);
+    return (_x: number, _y: number, lat: number, lon: number) => blend(lat, lon, dem.sample(lat, lon, MAP_DEM_REFERENCE_ZOOM));
   }
 
   async function elevationAt({lat, lon}: {lat:number; lon:number}, signal: AbortSignal) {
