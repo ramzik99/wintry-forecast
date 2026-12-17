@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 await mkdir('test-output', { recursive: true });
 const url = 'data:text/javascript;base64,' + (await readFile('dist/plugin.js')).toString('base64');
-const browser = await chromium.launch({headless:true, args:['--enable-unsafe-swiftshader', '--use-angle=swiftshader']});
+const browser = await chromium.launch({headless:true, executablePath:process.env.FOG_CHROMIUM_PATH || undefined, args:['--enable-unsafe-swiftshader', '--use-angle=swiftshader']});
 try {
   for (const mobile of [false, true]) {
     const device = mobile ? 'mobile' : 'desktop';
@@ -42,6 +42,11 @@ try {
       await page.getByTestId('fog-zoom-hint').waitFor();
       const canvas = page.locator('canvas[data-fog-forecast-map]');
       assert.equal(await canvas.isVisible(), false, 'Overview cannot display a model-surface substitute');
+      assert.equal(await page.locator('.fog-key').count(), 0, 'Legend must not imply active shading at overview zoom');
+      const zoomButton = page.getByRole('button', {name:'Zoom in', exact:true}).and(page.locator('.zoom-hint button'));
+      if (mobile) assert.ok((await zoomButton.boundingBox()).height >= 44);
+      await zoomButton.click();
+      await page.waitForFunction(() => W.map.map.getZoom() >= 8);
       await page.evaluate(()=>W.map.map.setView([46.56,12.10],9,{animate:false}));
       await page.waitForFunction(() => document.querySelector('[data-testid="fog-map-ready"]') || document.querySelector('.fog-panel .warning'), null, {timeout:45_000});
       assert.equal(await page.getByTestId('fog-map-ready').count(),1,await page.locator('.fog-panel').innerText());
@@ -49,6 +54,7 @@ try {
       assert.equal(await canvas.evaluate(el => getComputedStyle(el).imageRendering),'pixelated');
       assert.ok(await canvas.evaluate(el=>el.width > 128 && el.height > 96));
       assert.equal(await page.getByText('No estimate',{exact:true}).count(),1);
+      assert.match(await page.getByTestId('fog-map-ready').innerText(), /Valid/);
       assert.ok(Number(await canvas.getAttribute('data-terrain-samples')) > 0);
       assert.ok(Number(await canvas.getAttribute('data-wind-samples')) > 0, 'ECMWF map data must include wind samples');
       const key = await page.locator('.fog-key').evaluate(el => ({
@@ -72,6 +78,12 @@ try {
       }
       assert.equal(await panel.getByRole('table').count(),0);
       assert.equal(await panel.getByRole('checkbox').count(),0);
+      const box = await panel.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width, 'Panel must fit its viewport');
+      if (mobile) {
+        assert.ok(box.height <= page.viewportSize().height * .40, 'Mobile panel must leave most of the map available');
+        assert.ok((await panel.getByRole('button',{name:'Refresh',exact:true}).boundingBox()).height >= 44);
+      }
       await panel.getByText('Next 24 hours',{exact:true}).click();
       const forecastRows = panel.locator('.table-wrap tbody tr');
       assert.ok(await forecastRows.count()>1);
