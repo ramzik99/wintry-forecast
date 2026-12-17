@@ -106,6 +106,18 @@ try {
       await page.getByRole('button',{name:'Fog Forecast',exact:true}).click();
       await panel.waitFor();
       await page.screenshot({path:'test-output/fog-'+device+'.png'});
+      const lockedTime = await page.evaluate(() => W.store.get('timestamp'));
+      for (const zoom of [8, 11, 9]) {
+        await page.evaluate(z => W.map.map.setView([46.56,12.10],z,{animate:false}), zoom);
+        await page.waitForFunction(z => {
+          const canvas = document.querySelector('canvas[data-fog-forecast-map]');
+          return !canvas?.hidden && canvas?.dataset.fogZoom === String(z);
+        }, zoom, {timeout:30_000});
+        assert.equal(await page.evaluate(() => W.store.get('timestamp')), lockedTime);
+        assert.equal(await page.getByTestId('fog-map-ready').count(), 1);
+        await page.screenshot({path:'test-output/fog-'+device+'-zoom-'+zoom+'.png'});
+      }
+
       console.log(device + ' automatic shading, terrain, point forecast, and compact controls verified.');
     } catch (error) {
       await page.screenshot({path:'test-output/fog-'+device+'-failure.png'}).catch(()=>{});

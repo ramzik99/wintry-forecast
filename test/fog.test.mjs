@@ -160,3 +160,18 @@ test('cancelling a queued tile request prevents a stale viewport from completing
   };
   await assert.rejects(loadFogGrid({ ...options, signal:controller.signal }), { name:'AbortError' });
 });
+
+test('zoom changes screen detail without changing the weather tile sampling resolution', async () => {
+  const options = fixture();
+  options.map.getSize = () => ({x:550,y:550});
+  const renderZooms = [];
+  options.getDataZoom = (_params, zoom) => { renderZooms.push(zoom);return 3; };
+  options.map.getZoom = () => 8;
+  const wide = await loadFogGrid(options);
+  options.map.getZoom = () => 11;
+  const detailed = await loadFogGrid(options);
+  assert.ok(detailed.cols > wide.cols);
+  assert.equal(renderZooms.length, 6);
+  assert.equal(new Set(renderZooms).size, 1);
+  assert.ok(wide.classes.every(value=>value===2) && detailed.classes.every(value=>value===2));
+});
