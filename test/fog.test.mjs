@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { diagnoseFog, instant, nearestRow, pointForecast, toCelsius, HOUR } from '../src/fog.mjs';
 import { terrainOffset, diagnoseAtTerrain, blendedOffset } from '../src/terrainFog.mjs';
 import { renderFogRaster, UNAVAILABLE } from '../src/fogRaster.mjs';
-import { loadFogGrid } from '../src/fogMap.mjs';
+import { loadFogGrid, fogGridSize, MAX_FOG_SAMPLES } from '../src/fogMap.mjs';
 
 test('fog likelihood uses the surface spread and wind without treating missing data as dry', () => {
   assert.deepEqual(diagnoseFog(8, 7.5, 5), { spread: 0.5, level: 2, hasWind: true });
@@ -54,10 +54,16 @@ function fixture() {
 
 test('map grid collocates native fields and uses both wind components', async () => {
   const options = fixture();
+  const calls = [];
+  const get = options.reader.get;
+  options.reader.get = async (...args) => { calls.push(args[0]); return get(...args); };
   const grid = await loadFogGrid(options);
-  assert.equal(grid.available, 25);
-  assert.equal(grid.windy, 25);
-  assert.equal(grid.elevated, 25);
+  assert.equal(grid.cols, 12);
+  assert.equal(grid.rows, 12);
+  assert.equal(grid.available, 144);
+  assert.equal(grid.windy, 144);
+  assert.equal(grid.elevated, 144);
+  assert.deepEqual(calls.sort(), ['dewpoint','temp','wind']);
   assert.equal(grid.valid, valid);
   assert.equal(grid.classes[0], 2);
   options.models.ecmwf.overlays.pop();
@@ -105,10 +111,10 @@ test('terrain-only classification distinguishes unsupported cells from low likel
   const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.4
     ? {temperature:2,dewPoint:0}
     : x < 0.6 ? {temperature:0,dewPoint:0} : null });
-  assert.equal(adjusted.available, 15);
-  assert.equal(adjusted.elevated, 5);
-  assert.equal(complete.elevated, 25);
-  assert.deepEqual([...adjusted.classes.slice(0,5)], [0,0,2,UNAVAILABLE,UNAVAILABLE]);
+  assert.equal(adjusted.available, 84);
+  assert.equal(adjusted.elevated, 24);
+  assert.equal(complete.elevated, 144);
+  assert.deepEqual([...adjusted.classes.slice(0,12)], [0,0,0,0,0,2,2,UNAVAILABLE,UNAVAILABLE,UNAVAILABLE,UNAVAILABLE,UNAVAILABLE]);
   const missing = await loadFogGrid({...fixture(), terrain:async()=>null});
   assert.equal(missing.available, 0);
   assert.ok(missing.classes.every(value=>value === UNAVAILABLE));
@@ -132,4 +138,25 @@ test('forecast raster keeps categorical edges and confines hatching to missing c
   const large = renderFogRaster(frame, 3840, 2160);
   assert.equal(large.width,1600);
   assert.equal(large.height,900);
+});
+
+test('screen sampling increases near the ground and remains bounded on large displays', () => {
+  assert.deepEqual(fogGridSize(390, 844, 9), { cols:98, rows:211 });
+  assert.deepEqual(fogGridSize(390, 844, 8), { cols:98, rows:211 });
+  assert.deepEqual(fogGridSize(900, 600, 9), { cols:300, rows:200 });
+  for (const [width,height] of [[1365,1000],[3840,2160],[100,1_000_000],[1_000_000,1]]) {
+    const {cols,rows} = fogGridSize(width,height,12);
+    assert.ok(cols > 0 && rows > 0 && cols * rows <= MAX_FOG_SAMPLES);
+  }
+});
+
+test('cancelling a queued tile request prevents a stale viewport from completing', async () => {
+  const options = fixture();
+  const controller = new AbortController();
+  const get = options.reader.get;
+  options.reader.get = async (...args) => {
+    controller.abort();
+    return get(...args);
+  };
+  await assert.rejects(loadFogGrid({ ...options, signal:controller.signal }), { name:'AbortError' });
 });

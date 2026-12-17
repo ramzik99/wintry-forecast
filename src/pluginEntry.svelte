@@ -85,6 +85,8 @@
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Map shading is unavailable on this device.');
       ctx.putImageData(new ImageData(raster.image, raster.width, raster.height), 0, 0);
+      canvas.dataset.fogCols = String(next.cols);
+      canvas.dataset.fogRows = String(next.rows);
       canvas.dataset.windSamples = String(next.windy);
       canvas.dataset.terrainSamples = String(next.available);
       canvas.hidden = false;

@@ -1,5 +1,5 @@
 import { pointForecast } from './fog.mjs';
-import { blendedOffset } from './terrainFog.mjs';
+import { createBlendedOffset } from './terrainFog.mjs';
 import { TerrainTiles } from './terrainTiles';
 
 export const TERRAIN_MIN_ZOOM = 8;
@@ -60,8 +60,8 @@ export function createTerrainSupport(fetchProfile: (product: string, coordinate:
     try { await Promise.race([Promise.all([demLoad, meteo]), interrupted]); }
     finally { clearTimeout(timeout); request.removeEventListener('abort', stop!); }
     if (signal.aborted || destroyed) return null;
-    columns = columns.slice();
-    return (x: number, y: number, lat: number, lon: number) => blendedOffset(columns, x, y, GRID_SIDE, dem.sample(lat, lon, demZoom));
+    const blend = createBlendedOffset(columns.slice(), GRID_SIDE);
+    return (x: number, y: number, lat: number, lon: number) => blend(x, y, dem.sample(lat, lon, demZoom));
   }
 
   async function elevationAt({lat, lon}: {lat:number; lon:number}, signal: AbortSignal) {

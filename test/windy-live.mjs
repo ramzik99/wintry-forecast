@@ -53,6 +53,14 @@ try {
       assert.ok(await canvas.isVisible());
       assert.equal(await canvas.evaluate(el => getComputedStyle(el).imageRendering),'pixelated');
       assert.ok(await canvas.evaluate(el=>el.width > 128 && el.height > 96));
+      const density = await canvas.evaluate(el => ({
+        cols:Number(el.dataset.fogCols), rows:Number(el.dataset.fogRows),
+        width:el.clientWidth, height:el.clientHeight,
+      }));
+      assert.ok(density.cols * density.rows <= 60_000);
+      assert.ok(density.width / density.cols <= 6 && density.height / density.rows <= 6,
+        'The detailed map should sample at least every six CSS pixels on desktop and mobile');
+
       assert.equal(await page.getByText('No estimate',{exact:true}).count(),1);
       assert.match(await page.getByTestId('fog-map-ready').innerText(), /Valid/);
       assert.ok(Number(await canvas.getAttribute('data-terrain-samples')) > 0);
