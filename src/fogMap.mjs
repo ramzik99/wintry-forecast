@@ -5,6 +5,37 @@ import { channelAt } from './windyTileReader.mjs';
 
 const wrap = lon => ((lon + 180) % 360 + 360) % 360 - 180;
 
+export const MAX_FOG_SAMPLES = 60_000;
+
+/** Screen-space density, not a claim of finer native model resolution. */
+export function fogGridSize(width, height, zoom) {
+  const stride = zoom >= 9 && Math.min(width, height) >= 520 ? 3 : 4;
+  const shrink = Math.min(1, Math.sqrt(MAX_FOG_SAMPLES * stride ** 2 / Math.max(1, width * height)));
+  let cols = Math.min(MAX_FOG_SAMPLES, Math.max(1, Math.ceil(width * shrink / stride)));
+  let rows = Math.max(1, Math.ceil(height * shrink / stride));
+  // Round down only when rounding both axes up exceeds the budget.
+  if (cols * rows > MAX_FOG_SAMPLES) {
+    cols = Math.min(MAX_FOG_SAMPLES, Math.max(1, Math.floor(width * shrink / stride)));
+    rows = Math.min(rows, Math.floor(MAX_FOG_SAMPLES / cols));
+  }
+  return { cols, rows };
+}
+
+function createYieldGate(signal) {
+  let deadline = performance.now() + 8;
+  let pause = null;
+  return () => {
+    // Workers share one yield instead of each queueing a separate timer.
+    if (!pause && performance.now() >= deadline) {
+      pause = new Promise(resolve => setTimeout(resolve, 0)).then(() => {
+        signal.throwIfAborted();
+        deadline = performance.now() + 8;
+      }).finally(() => { pause = null; });
+    }
+    return pause;
+  };
+}
+
 function tilePosition(latitude, longitude, zoom) {
   const scale = 2 ** zoom;
   const phi = Math.max(-85.05112, Math.min(85.05112, latitude)) * Math.PI / 180;
@@ -48,50 +79,77 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
   const valid = instant(temperature.path), run = instant(temperature.refTime);
   const terrainFrame = terrain({ map, product: modelId, valid, run, signal }).catch(() => null);
   const pixelSize = map.getSize();
-  const cols = Math.max(1, Math.min(128, Math.ceil(pixelSize.x / 10)));
-  const rows = Math.max(1, Math.min(96, Math.ceil(pixelSize.y / 10)));
+  const { cols, rows } = fogGridSize(pixelSize.x, pixelSize.y, map.getZoom());
   const mapZoom = map.maplibreMap?.getZoom?.() ?? map.getZoom() - 1;
   const renderZoom = Math.round(Math.max(2, Math.min(10, mapZoom))) + 1;
-  const fieldZoom = new Map([temperature, dewPoint, wind].filter(Boolean).map(params => [params, getDataZoom(params, renderZoom)]));
-  const points = Array.from({ length: cols * rows }, (_, i) => map.containerPointToLatLng([
-    (i % cols + 0.5) / cols * pixelSize.x, (Math.floor(i / cols) + 0.5) / rows * pixelSize.y,
-  ]));
+  const layer = params => params ? { params, zoom:getDataZoom(params, renderZoom), tiles:new Map() } : null;
+  const tLayer = layer(temperature), tdLayer = layer(dewPoint), wLayer = layer(wind);
   const classes = new Uint8Array(cols * rows).fill(UNAVAILABLE);
-  const requests = new Map();
-  const rawSamples = Array(points.length).fill(null);
+  const rawSamples = Array(classes.length);
+  const points = Array(classes.length);
+  const yieldIfNeeded = createYieldGate(signal);
   let next = 0, available = 0, windy = 0, elevated = 0;
-  function read(params, lat, lon) {
-    if (!params) return null;
-    const position = tilePosition(lat, lon, fieldZoom.get(params));
-    const url = urlTemplate(params.fullPath, position);
-    if (!requests.has(url)) requests.set(url, reader.get(url, signal).catch(() => null));
-    return requests.get(url).then(token => token && { tile: token.value, fraction: position.fraction });
+
+  function locate(layer, lat, lon) {
+    if (!layer) return null;
+    const position = tilePosition(lat, lon, layer.zoom);
+    const key = position.y * 2 ** layer.zoom + position.x;
+    let entry = layer.tiles.get(key);
+    if (!entry) {
+      entry = { tile:null, pending:null };
+      layer.tiles.set(key, entry);
+      const url = urlTemplate(layer.params.fullPath, position);
+      const target = entry;
+      target.pending = reader.get(url, signal).then(token => { target.tile = token?.value; })
+        .catch(() => {}).finally(() => { target.pending = null; });
+    }
+    return { entry, fraction:position.fraction };
   }
-  function channel(entry, params, letter) {
-    return entry ? channelAt(entry.tile, params, entry.fraction, letter) : NaN;
+
+  function channel(located, params, letter) {
+    return located ? channelAt(located.entry.tile, params, located.fraction, letter) : NaN;
   }
+
   await Promise.all(Array.from({ length: 24 }, async () => {
-    while (next < points.length && !signal.aborted) {
+    while (next < rawSamples.length && !signal.aborted) {
       const index = next++;
-      const { lat, lng } = points[index];
+      if ((index & 63) === 0) {
+        const pause = yieldIfNeeded();
+        if (pause) await pause;
+      }
+      const point = map.containerPointToLatLng([
+        (index % cols + 0.5) / cols * pixelSize.x, (Math.floor(index / cols) + 0.5) / rows * pixelSize.y,
+      ]);
+      const { lat, lng } = point;
       if (Math.abs(lat) > 85 || (model.pointIsInBounds && !model.pointIsInBounds({ lat, lon: wrap(lng) }))) continue;
-      const [t, td, flow] = await Promise.all([read(temperature, lat, lng), read(dewPoint, lat, lng), read(wind, lat, lng)]);
+      const t = locate(tLayer, lat, lng), td = locate(tdLayer, lat, lng), flow = locate(wLayer, lat, lng);
+      if (t?.entry.pending || td?.entry.pending || flow?.entry.pending) {
+        await Promise.all([t?.entry.pending, td?.entry.pending, flow?.entry.pending]);
+        signal.throwIfAborted();
+      }
       const u = channel(flow, wind, 'R'), v = channel(flow, wind, 'G');
       const speed = Math.hypot(u, v);
       const air = toCelsius(channel(t, temperature, 'R'), 'K');
       const dew = toCelsius(channel(td, dewPoint, 'R'), 'K');
       const windSpeed = speed <= 100 ? speed : null;
       const risk = diagnoseFog(air, dew, windSpeed);
-      if (risk) rawSamples[index] = { temperature: air, dewPoint: dew, wind: windSpeed, risk };
+      if (risk) {
+        points[index] = point;
+        rawSamples[index] = { temperature: air, dewPoint: dew, wind: windSpeed, risk };
+      }
     }
   }));
   const offsetAt = await terrainFrame;
   signal.throwIfAborted();
-  for (let i = 0; i < rawSamples.length; i++) {
+  for (let i = 0; offsetAt && i < rawSamples.length; i++) {
+    if ((i & 127) === 0) {
+      const pause = yieldIfNeeded();
+      if (pause) await pause;
+    }
     const sample = rawSamples[i];
     if (!sample) continue;
     const { lat, lng } = points[i];
-    const offset = offsetAt?.((i % cols + 0.5) / cols, (Math.floor(i / cols) + 0.5) / rows, lat, lng);
+    const offset = offsetAt((i % cols + 0.5) / cols, (Math.floor(i / cols) + 0.5) / rows, lat, lng);
     const estimate = diagnoseAtTerrain(sample, offset);
     if (!estimate) continue;
     const risk = estimate.risk;
