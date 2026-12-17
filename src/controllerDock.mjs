@@ -29,7 +29,7 @@ export function mountControllerDock(controls) {
     const parent = host || document.body;
     controls.classList.toggle('mobile-docked', !!host);
     if (slot) {
-      if (controls.parentElement !== parent || slot.nextElementSibling !== controls) slot.insertAdjacentElement('afterend', controls);
+      if (slot.nextElementSibling !== controls) slot.insertAdjacentElement('afterend', controls);
     } else if (controls.parentElement !== parent) parent.appendChild(controls);
   }
   function schedule() { if (!dead && !frame) frame = requestAnimationFrame(place); }
