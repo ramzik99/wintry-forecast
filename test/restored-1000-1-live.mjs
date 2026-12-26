@@ -111,8 +111,10 @@ try{
   await settings.getByRole('button',{name:'Close settings'}).click();
   console.log('Quick start, graph timeline selection, forecast/sounding consistency and units passed',mobile?'mobile':'desktop');
 
-  await page.evaluate(()=>rollbackHost.close());
+  if(mobile)await page.evaluate(()=>rollbackHost.close());
+  else await page.getByRole('button',{name:'Close Wintry forecast',exact:true}).click();
   await page.waitForFunction(()=>!document.querySelector('.snowline-panel'));
+  assert.deepEqual(await page.evaluate(()=>W.map.map.maplibreMap.getLayersOrder().filter(id=>id.startsWith('wintry-precip-shading'))),[]);
   console.log('Core Wintry forecast '+(mobile?'mobile':'desktop')+' forecast, sounding, zoom, wording and cleanup passed.');
   await page.close();
  }
