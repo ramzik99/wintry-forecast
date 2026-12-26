@@ -13,7 +13,7 @@ Hover or touch the forecast graph to inspect it; tap to select that time on Wind
 
 ## What to read
 
-- **Precipitation colours:** rain, snow, wet snow, rain/snow mix, ice pellets or freezing rain, diagnosed from melting and refreezing above actual local terrain. Precipitation shading uses 65% opacity with elevation relief at every zoom, so terrain, roads and labels remain clear. A separate opaque neutral cover hides Windy’s weather colours. Windy’s native labels, borders and controls remain visible.
+- **Precipitation colours:** rain, snow, wet snow, rain/snow mix, ice pellets or freezing rain, diagnosed from melting and refreezing above actual local terrain. Shading uses opaque phase colours with elevation relief from zoom 8. A separate opaque neutral cover hides Windy’s weather colours. Windy’s native labels, borders and controls remain visible.
 - **Snowline contours:** estimated wet-bulb-zero height, for comparison with terrain. The snowline alone does not determine precipitation type or snow cover. Elevated warm layers can produce freezing rain or ice pellets below it.
 - **Point forecast:** snowline, interval-average precipitation rate, type and next-24-hour liquid total when coverage is complete.
 - **Sounding:** temperature, dew point and wet bulb, stopping at an interpolated actual-terrain boundary. The count distinguishes all supplied pressure levels from those above terrain.
@@ -29,11 +29,11 @@ Use **Save image** in the forecast or sounding.
 
 Precipitation type and snowline are forecasts, not observations. Fine terrain detail does not add atmospheric information beyond ECMWF. All complete supplied pressure levels from 1000 hPa upward are retained (currently 14 levels through 150 hPa), including source extrapolations below model terrain. Melting/refreezing and sounding curves stop at actual terrain.
 
-Dry and missing-data areas show neutral terrain. Inspect the point forecast to distinguish dry conditions from missing data. No snowfall-depth or ground-snow prediction is provided.
+On the active shading layer, dry areas show neutral terrain. Slate dots mark unsupported precipitation or phase. No snowfall-depth or ground-snow prediction is provided.
 
 Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. The phase thresholds remain uncalibrated; see [METHODS.md](METHODS.md). Observed precipitation-type validation is still outstanding.
 
-## Development preview (1000.1.32)
+## Development preview (1000.1.33)
 
 On desktop, minus collapses the panel while × requests a full close through Windy. In the point forecast, dark intervals are dry, stripes indicate unknown precipitation or type, and dots indicate a low-confidence phase. These are diagnostic flags, not calibrated probabilities. Bars follow the supported source intervals. The install link above remains the previous release.
 

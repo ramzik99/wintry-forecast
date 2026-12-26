@@ -36,7 +36,7 @@
       <div class="point-tools"><strong>{clickedPlaceName || 'Selected point'}</strong><div><button type="button" on:click={() => {forecastTab='graph';chartOpen=true}}>Forecast</button><button type="button" on:click={() => {forecastTab='sounding';chartOpen=true}}>Sounding</button></div></div>
     {/if}
     <V21Panel bind:unitSystem {activeRunTime} />
-    {#if enabled && !viewportLoading && mapDataMissing}<div class="storm-legend" role="status">Some forecast data is missing · blank areas may be unknown</div>{/if}
+    {#if enabled && !viewportLoading && mapDataMissing && !(showShading && precipDetailAvailable)}<div class="storm-legend" role="status">Some forecast data is missing</div>{/if}
     {#if refreshError}<div class="refresh-error" role="status">{refreshError} <button type="button" on:click={refreshForecast}>Retry</button></div>{/if}
 
     <div class="panel-actions">
@@ -87,7 +87,7 @@
           </ol>
         </div>
         <div><b>Snowline:</b> the estimated height where wet-bulb temperature crosses 0°C. Compare it with local terrain, then read the precipitation type. Snowline alone does not predict falling snow or snow on the ground.</div>
-        <div><b>Colours and terrain:</b> precipitation colours show the plugin’s diagnosed type at actual terrain. Precipitation colours are opaque and include elevation relief. Windy’s geographic labels and borders are drawn above the colours. Dry and missing-data areas show neutral terrain.</div>
+        <div><b>Colours and terrain:</b> precipitation colours show the plugin’s diagnosed type at actual terrain. Precipitation colours are opaque and include elevation relief. Windy’s geographic labels and borders are drawn above the colours. Bare terrain means dry within the shaded forecast. Slate dots mark unavailable precipitation or an unknown type.</div>
         <div><b>Time and model:</b> ECMWF profiles and precipitation, through the available 144-hour forecast. Map and point requests use the same one-hour sampling setting; source intervals may be longer. Valid times use your device timezone; model-cycle labels use UTC. Changing Windy’s model changes the selected Windy layer; this plugin continues to use ECMWF.</div>
         <div><b>At a point:</b> Forecast shows snowline, precipitation rate and type. Hover or tap the graph to inspect a time; tapping selects it on Windy’s timeline. Sounding shows temperature, dew point and wet bulb, clipped at actual terrain. Hover or touch for values; use +/− and Fit to zoom.</div>
         <div><b>Diagonal hatching:</b> dry terrain above the estimated snowline. It does not indicate falling snow or existing snow cover.</div>
@@ -121,7 +121,7 @@
   import V21Panel from './V21Panel.svelte';
   import SnowlineChart from './SnowlineChart.svelte';
   import { terrainHatchSegments } from './terrainHatching';
-  import { precipitationShade, dryTerrainDifference, PRECIP_TYPE_COLOURS, PRECIP_SHADING_OPACITY, PRECIP_DETAIL_MIN_ZOOM } from './precipShading';
+  import { unknownSampleDot, precipitationShade, dryTerrainDifference, PRECIP_TYPE_COLOURS, PRECIP_SHADING_OPACITY, PRECIP_DETAIL_MIN_ZOOM } from './precipShading';
   import { precipitationIconSvg } from './precipIcons';
   import { metricGrid, wrappedLongitude, viewportWeatherGrid } from './shadingGrid';
   import { weatherInterpolator, weightedScalar, continuousProfileBlender, visibleRasterTiles, tileLocation, viewportRasterZoom, TILE_SIZE, RASTER_SAMPLES } from './shadingRaster';
@@ -174,7 +174,7 @@
   let terrainComplete=false;
   let terrainDetailStatus='', rasterEpoch=0, rasterTarget:number|null=null, rasterTimer:ReturnType<typeof setTimeout>|null=null;
   let terrainGeneration=0, terrainJobKey='';
-  type RasterFrame={tiles:PrecipRasterTile[];icons:any;fallback:boolean;bytes:number};
+  type RasterFrame={tiles:PrecipRasterTile[];icons:any;fallback:boolean;unknown:boolean;bytes:number};
   let weatherLoadProgress=0,terrainLoadProgress=0,rasterLoadProgress=0,stormLoadProgress=0;
   // Stage-weighted work progress, not a download-byte or forecast-accuracy percentage.
   // Cached and synchronous contour work completes immediately; running jobs stay below 100%.
@@ -360,7 +360,13 @@
   function clearPointState(closeChart=true){placeAbort?.abort();placeAbort=null;clickGeneration++;probeLoading=false;if(closeChart)chartOpen=false;clickedPoint=null;clickedLatLon=null;clickedMapElevationM=null;clickedPlaceName=null;pointSource=null;clickedNextEventTime=null;clearClickLayer()}
   function statusColor(s:ProbeStatus){return s==='above'?'#46d9ff':s==='below'?'#ff9d3d':s==='near'?'#ffe45c':'#fff'}
   function statusForDifference(d:number):ProbeStatus{return d>POSITION_NEAR_SNOWLINE_METRES?'above':d<-POSITION_NEAR_SNOWLINE_METRES?'below':'near'}
-  function positionText(d:number){const a=Math.abs(d);if(a<=POSITION_NEAR_SNOWLINE_METRES)return`<strong>Near snowline</strong><small>within ±${formatElevation(POSITION_NEAR_SNOWLINE_METRES,unitSystem)}</small>`;const side=d>0?'above':'below',label=a>1000?`Far ${side} snowline`:a>300?`Well ${side} snowline`:`Slightly ${side} snowline`;return`<strong>${label}</strong><small>${formatElevation(a,unitSystem)} ${side}</small>`}
+  function positionText(terrain:number,snowline:number){
+    // Subtract the same rounded values shown in the two elevation tiles.
+    const displayed=(m:number)=>unitSystem==='imperial'?Math.round(m*3.280839895/50)*50:Math.round(m/10)*10;
+    const d=displayed(terrain)-displayed(snowline);
+    if(!d)return '<strong>At snowline</strong>';
+    return `<strong>${Math.abs(d)} ${unitSystem==='imperial'?'ft':'m'} ${d>0?'above':'below'} snowline</strong>`;
+  }
   function shortValid(t:number){return new Date(t).toLocaleString(undefined,{weekday:'short',hour:'2-digit',minute:'2-digit'})}
   function formatCoordinate(lat:number,lon:number){return`${Math.abs(lat).toFixed(4)}°${lat>=0?'N':'S'}, ${Math.abs(lon).toFixed(4)}°${lon>=0?'E':'W'}`}
   function formatLocal(t:number){return new Date(t).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'})}
@@ -417,7 +423,7 @@
   function labelGrid(args:LabelGridArgs){
     const terrain=metricTile('Terrain',formatElevation(args.terrain,unitSystem),'metric-terrain');
     const snowline=metricTile('Snowline',formatElevation(args.snowline,unitSystem),'metric-snowline');
-    const relation=`<div class="snowline-compact-relation">${positionText(args.difference)}<span>${args.precip===null?'Precip unavailable':args.hasPrecip?`Avg precip ${formatPrecip(args.precip,unitSystem)}`:'Dry'}</span></div>`;
+    const relation=`<div class="snowline-compact-relation">${positionText(args.terrain,args.snowline)}<span>${args.precip===null?'Precip unavailable':args.hasPrecip?`Avg precip ${formatPrecip(args.precip,unitSystem)}`:'Dry'}</span></div>`;
     const grid=`<div class="snowline-label-grid">${terrain}${snowline}</div>`;
     return`<div class="snowline-valid">${args.valid}</div>${grid}${relation}`;
   }
@@ -530,7 +536,10 @@
     if(showIcons)frame.icons.addTo(map);
     precipIconLayer=showIcons?frame.icons:null;activePhaseKey=key;pendingPhaseKey=key;
     if(previous&&previous!==precipIconLayer)try{map.removeLayer(previous)}catch{}
-    terrainDetailStatus=frame.fallback&&!terrainLoading?'Terrain detail unavailable here · coarse estimate':'';rasterLoading=false;scheduleNextFrame();
+    terrainDetailStatus=[
+      frame.fallback&&!terrainLoading?'Coarse terrain estimate':'',
+      frame.unknown?'Dotted areas · precipitation or type unknown':''
+    ].filter(Boolean).join(' · ');rasterLoading=false;scheduleNextFrame();
   }
   function scheduleNextFrame(){
     if(prefetchTimer||prefetchBusy||viewportLoading||terrainLoading||destroyed||!enabled)return;
@@ -594,13 +603,15 @@
     for(const p of cache.flat())if(p&&profileIsFresh(p.fetchedAt,p.runTime,activeRunTime)){
       const i=forecastIntervalIndex(p.times,target);profiles.set(p,i<0?[]:buildProfile(p.forecast,i));amounts.set(p,mapPrecipAt(p,target));
     }
-    let fallback=!terrainComplete;
+    let fallback=!terrainComplete, unknown=false;
     const levels=[...new Set<PressureLevel>([...PRESSURE_LEVELS,...[...profiles.values()].flatMap(p=>p.map(v=>v.level))])]
       .sort((a,b)=>Number(b.slice(0,-1))-Number(a.slice(0,-1)));
     const blend=continuousProfileBlender({levels,reuseResult:true});
     function diagnose(lat:number,lon:number,pixelTerrain?:number){
       const neighbours=stencil(lat,lon);if(!neighbours||neighbours.some(v=>!profiles.has(v.value)))return null;
-      const amount=weightedScalar(neighbours,p=>amounts.get(p)??null),shade=precipitationShade(amount,detailZoom);if(!shade)return null;
+      const amount=weightedScalar(neighbours,p=>amounts.get(p)??null);
+      if(amount===0)return 'dry' as const;
+      const shade=precipitationShade(amount,detailZoom);if(!shade)return null;
       const detailed=terrainComplete?(pixelTerrain===undefined?terrainTiles.sample(lat,lon,z):Number.isFinite(pixelTerrain)?pixelTerrain:null):null,terrain=detailed??weightedScalar(neighbours,p=>p.terrainM);
       if(terrain===null)return null;if(detailed===null)fallback=true;
       const profile=blend(neighbours.map(v=>({value:profiles.get(v.value)!,weight:v.weight})));
@@ -610,20 +621,20 @@
       if(showShading){
         const tiles=visibleRasterTiles(b,z),centre=map.getCenter();
         tiles.sort((a,c)=>{const x=tileLocation(a.x+.5,a.y+.5,z),y=tileLocation(c.x+.5,c.y+.5,z);return(x.lat-centre.lat)**2+(x.lon-centre.lng)**2-((y.lat-centre.lat)**2+(y.lon-centre.lng)**2)});
-        const hasPrecipitation=[...amounts.values()].some(value=>value!==null&&value>0);
+
         let paintedTiles=0;
         for(const tile of tiles){
           if(obsolete())return;
           const nw=tileLocation(tile.x,tile.y,z),se=tileLocation(tile.x+1,tile.y+1,z);
           const relief=terrainRelief(tile,z);
           let phase:HTMLCanvasElement|null=null;
-          if(hasPrecipitation){
+          { // Keep per-tile scratch buffers out of the frame cache.
             const terrain=terrainComplete?terrainTiles.raster(tile.x,tile.y,z,RASTER_SAMPLES):null;
             const canvas=document.createElement('canvas');canvas.width=canvas.height=RASTER_SAMPLES;
             const ctx=canvas.getContext('2d');
             if(!ctx)throw new Error('Precipitation canvas unavailable');
             const image=ctx.createImageData(RASTER_SAMPLES,RASTER_SAMPLES);
-            let wet=false;
+            let painted=false;
             for(let y=0;y<RASTER_SAMPLES;y++){
               if(y>0&&y%32===0){
                 if(!background)rasterLoadProgress=.9*(paintedTiles+y/RASTER_SAMPLES)/tiles.length;
@@ -634,15 +645,23 @@
                 const p=tileLocation(tile.x+(x+.5)/RASTER_SAMPLES,tile.y+(y+.5)/RASTER_SAMPLES,z);
                 if(p.lat<b.south||p.lat>b.north||p.lon<b.west||p.lon>b.east)continue;
                 const result=diagnose(p.lat,p.lon,terrain?.[y*RASTER_SAMPLES+x]);
-                if(!result)continue;
-                wet=true;
+                if(result==='dry')continue;
+                if(!result){
+                  unknown=true;
+                  if(unknownSampleDot(x,y)){
+                    image.data.set([58,78,100,255],(y*RASTER_SAMPLES+x)*4);
+                    painted=true;
+                  }
+                  continue;
+                }
+                painted=true;
                 const rgb=hexToRgb(PRECIP_TYPE_COLOURS[result.phase.key]);
                 const tone=result.shade.tone,i=(y*RASTER_SAMPLES+x)*4;
                 for(let c=0;c<3;c++)image.data[i+c]=tone>=0?rgb[c]+(255-rgb[c])*tone:rgb[c]*(1+tone);
                 image.data[i+3]=Math.round(PRECIP_SHADING_OPACITY*255);
               }
             }
-            if(wet){
+            if(painted){
               ctx.putImageData(image,0,0);
               const full=document.createElement('canvas');full.width=full.height=TILE_SIZE;
               const fc=full.getContext('2d');
@@ -661,18 +680,18 @@
         }
       }
       if(obsolete())return;
-      const iconLayer=L.layerGroup(),size=map.getSize();let spacing=72;
-      while(Math.ceil(size.x/spacing)*Math.ceil(size.y/spacing)>80)spacing+=8;
+      const iconLayer=L.layerGroup(),size=map.getSize();let spacing=104;
+      while(Math.ceil(size.x/spacing)*Math.ceil(size.y/spacing)>42)spacing+=8;
       // Prepare bounded symbols with each frame so the Icons switch never rebuilds its shading.
       if(detailZoom>=PRECIP_DETAIL_MIN_ZOOM)for(let y=spacing/2;y<size.y;y+=spacing)for(let x=spacing/2;x<size.x;x+=spacing){
-        const p=map.containerPointToLatLng([x,y]),result=diagnose(p.lat,p.lng);if(!result)continue;
+        const p=map.containerPointToLatLng([x,y]),result=diagnose(p.lat,p.lng);if(!result||result==='dry')continue;
         const html=`<span role="img" aria-label="${result.phase.label}">${precipitationIconSvg(result.phase.key)}</span>`;
         L.marker([p.lat,p.lng],{interactive:false,keyboard:false,zIndexOffset:1000,icon:L.divIcon({className:'wintry-precip-icon',html,iconSize:[28,28],iconAnchor:[14,14]})}).addTo(iconLayer);
       }
       if(obsolete()){iconLayer.clearLayers();return;}
       if(!background)rasterLoadProgress=1;
       const bytes=rasterBytes+iconLayer.getLayers().length*4096;
-      const frame:RasterFrame={tiles:rasterTiles,icons:iconLayer,fallback,bytes};
+      const frame:RasterFrame={tiles:rasterTiles,icons:iconLayer,fallback,unknown,bytes};
       if(background&&frame.bytes+(frameCache.get(activePhaseKey)?.bytes??0)>FRAME_PIXEL_BUDGET){skippedPrefetchKey=key;iconLayer.clearLayers();return;}
       if(!background)applyFrame(key,frame);
       rememberFrame(key,frame);
@@ -806,7 +825,7 @@
   :global(.wintry-storm-symbol span){font-size:23px;color:#ffe04b;text-shadow:0 1px 2px #111,0 0 3px #111;line-height:28px}
   :global(.wintry-precip-icon){background:none!important;border:0!important;pointer-events:none!important}
   :global(.wintry-precip-icon span){display:block;width:28px;height:28px;background:#102633db;border-radius:6px;box-shadow:0 1px 3px #0005}
-  :global(.wintry-precip-icon svg){width:25px;height:25px;padding:1.5px;filter:drop-shadow(0 0 .75px #ffffffc0)}
+  :global(.wintry-precip-icon svg){width:25px;height:25px;padding:1.5px;stroke:#f2faff;filter:drop-shadow(0 1px 1px #0005)}
   .layer-controls{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 14px;margin-top:8px;font-size:12px;font-weight:700}.layer-controls label{display:flex;align-items:center;gap:5px;cursor:pointer}.layer-controls input{accent-color:#67d7ff;margin:0;width:15px;height:15px}
   .zoom-hint{margin-top:8px;font-size:11px;color:#b5cbd7}.layer-controls label.unavailable{opacity:.45;cursor:not-allowed}.layer-controls label.unavailable input{cursor:not-allowed}
   .loading-ring{--progress:0%;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:conic-gradient(#67d8ef var(--progress),#324857 0)}

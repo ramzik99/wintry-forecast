@@ -6,8 +6,13 @@ export const PRECIP_TYPE_COLOURS: Record<TerrainPrecipTypeKey, string> = {
   rain: '#0099b6', 'ice-pellets': '#510c0f', 'freezing-rain': '#900096',
 };
 export const PRECIP_SHADES = [{ label: 'Precipitation', tone: 0 }] as const;
-// Show terrain beneath phase colours while the separate neutral cover blocks native weather.
-export const PRECIP_SHADING_OPACITY = 0.65;
+// Hillshade modulates luminance, never the opacity of the phase.
+export const PRECIP_SHADING_OPACITY = 1;
+
+// Period divides 128 samples per tile, keeping dots aligned across tile edges.
+export function unknownSampleDot(x: number, y: number) {
+  return (x % 8 - 3) ** 2 + (y % 8 - 3) ** 2 <= 1;
+}
 export const PRECIP_DETAIL_MIN_ZOOM = 8;
 
 /** Zero, missing and invalid precipitation never produce a wet overlay. */

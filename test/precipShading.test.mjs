@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 const source=readFileSync(new URL('../src/precipShading.ts',import.meta.url),'utf8');
 const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-const {precipitationShade,dryTerrainDifference,viewportGridForZoom,sampleTileBounds,PRECIP_TYPE_COLOURS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+const {PRECIP_SHADING_OPACITY,unknownSampleDot,precipitationShade,dryTerrainDifference,viewportGridForZoom,sampleTileBounds,PRECIP_TYPE_COLOURS}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
 test('one type colour is retained at every positive amount with no dry or missing fill',()=>{
   for(const p of [null,NaN,Infinity,-1,0])assert.equal(precipitationShade(p),null);
   for(const p of [.01,.499,.5,2.999,3,50])assert.equal(precipitationShade(p).tone,0);
@@ -30,4 +30,15 @@ test('zoom increases shared grid resolution and sample tiles stop at grid edges'
   assert.deepEqual(sampleTileBounds(grid,1,1),[[.5,.5],[.5,1.5],[1.5,1.5],[1.5,.5]]);
   assert.deepEqual(sampleTileBounds(grid,0,0),[[0,0],[0,.5],[.5,.5],[.5,0]]);
   grid[1][0]=null;assert.equal(sampleTileBounds(grid,1,1),null);
+});
+
+test('opaque phases and sparse tile-aligned unknown mask',()=>{
+  assert.equal(PRECIP_SHADING_OPACITY,1);
+  let marked=0;
+  for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+    const dot=unknownSampleDot(x,y);
+    assert.equal(dot,unknownSampleDot(x+128,y+128));
+    if(dot)marked++;
+  }
+  assert.equal(marked,5);
 });
