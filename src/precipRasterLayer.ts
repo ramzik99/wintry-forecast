@@ -1,6 +1,8 @@
 export const PRECIP_RASTER_ID = 'wintry-precip-shading';
 const CLOSE_ZOOM_RASTER_ID = 'wintry-precip-shading-close';
 const CLOSE_ZOOM = 11; // MapLibre zoom 11 is Windy zoom 12, where the outdoor map becomes opaque.
+// Only the pass above the outdoor map needs transparency for baked-in labels.
+const OUTDOOR_PHASE_OPACITY = 0.42;
 const GEOGRAPHIC_BACKGROUND = '#d5d0bd';
 const UPPER_WEATHER_LAYERS = ['gl-particles', 'radar-coverage'];
 
@@ -36,7 +38,15 @@ export function drawPrecipRaster(
       ctx.drawImage(terrain, x, y, width, height);
       ctx.globalCompositeOperation = 'source-over';
     }
-    if (phase) ctx.drawImage(phase, x, y, width, height);
+    if (!phase) continue;
+    if (overOutdoorMap) {
+      ctx.save();
+      ctx.globalAlpha = OUTDOOR_PHASE_OPACITY;
+      ctx.drawImage(phase, x, y, width, height);
+      ctx.restore();
+    } else {
+      ctx.drawImage(phase, x, y, width, height);
+    }
   }
 }
 

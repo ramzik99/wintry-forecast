@@ -13,7 +13,7 @@ Hover or touch the forecast graph to inspect it; tap to select that time on Wind
 
 ## What to read
 
-- **Precipitation colours:** rain, snow, wet snow, rain/snow mix, ice pellets or freezing rain, diagnosed from melting and refreezing above actual local terrain. Shading uses opaque phase colours with elevation relief from zoom 8. A separate opaque neutral cover hides Windy’s weather colours. Windy’s native labels, borders and controls remain visible.
+- **Precipitation colours:** rain, snow, wet snow, rain/snow mix, ice pellets or freezing rain, diagnosed from melting and refreezing above actual local terrain. Shading starts at zoom 8 with opaque phase colours and terrain relief. A separate opaque neutral cover hides Windy’s weather colours. At Windy zoom 12 and above, the overlay above the outdoor raster uses 42% opacity to preserve embedded roads and place names.
 - **Snowline contours:** estimated wet-bulb-zero height, for comparison with terrain. The snowline alone does not determine precipitation type or snow cover. Elevated warm layers can produce freezing rain or ice pellets below it.
 - **Point forecast:** snowline, interval-average precipitation rate, type and next-24-hour liquid total when coverage is complete.
 - **Sounding:** temperature, dew point and wet bulb, stopping at an interpolated actual-terrain boundary. The count distinguishes all supplied pressure levels from those above terrain.
@@ -33,7 +33,7 @@ On the active shading layer, dry areas show neutral terrain. Slate dots mark uns
 
 Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. The phase thresholds remain uncalibrated; see [METHODS.md](METHODS.md). Observed precipitation-type validation is still outstanding.
 
-## Development preview (1000.1.33)
+## Development preview (1000.1.34)
 
 On desktop, minus collapses the panel while × requests a full close through Windy. In the point forecast, dark intervals are dry, stripes indicate unknown precipitation or type, and dots indicate a low-confidence phase. These are diagnostic flags, not calibrated probabilities. Bars follow the supported source intervals. The install link above remains the previous release.
 

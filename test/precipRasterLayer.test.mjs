@@ -54,6 +54,22 @@ test('neutral base covers the viewport immediately and shared tile edges stay al
  assert.equal(ctx.imageSmoothingEnabled,false);
 });
 
+test('close zoom preserves basemap detail and restores the canvas alpha',()=>{
+  const draws=[],stack=[];
+  const ctx={canvas:{width:20,height:10},globalAlpha:1,
+    save(){stack.push(this.globalAlpha)},restore(){this.globalAlpha=stack.pop()},
+    clearRect(){},fillRect(){},drawImage(img){draws.push([img,this.globalAlpha])}};
+  const tiles=[{nw:{lat:0,lon:0},se:{lat:10,lon:10},terrain:'hill',phase:'wet'},
+    {nw:{lat:0,lon:10},se:{lat:10,lon:20},terrain:'hill',phase:null}];
+  const project=([x,y])=>({x,y});
+  drawPrecipRaster(ctx,tiles,project,true);
+  assert.deepEqual(draws,[['wet',0.42]]);
+  assert.equal(ctx.globalAlpha,1);
+  draws.length=0;
+  drawPrecipRaster(ctx,tiles,project,false);
+  assert.deepEqual(draws,[['hill',1],['wet',1],['hill',1]]);
+});
+
 test('elevation relief stays bounded and neutral for missing neighbours',()=>{
  assert.equal(terrainIllumination(0,0,0,0,30),235);
  assert.equal(terrainIllumination(NaN,0,0,0,30),235);

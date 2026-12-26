@@ -38,7 +38,7 @@ Layer-based diagnosis is motivated by [Bourgouin (2000)](https://journals.ametso
 
 ## Rendering
 
-Profiles and precipitation are interpolated before diagnosis; categorical type colours are not blended. Every wet, classified pixel has alpha 255. Dry pixels retain the neutral terrain. Unsupported samples receive a sparse slate dot mask, including where precipitation exists but classification fails. Terrain illumination changes luminance while preserving opacity. The raster uses nearest-neighbour sampling.
+Profiles and precipitation are interpolated before diagnosis; categorical type colours are not blended. Every wet, classified pixel has alpha 255. Dry pixels retain the neutral terrain. Unsupported samples receive a sparse slate dot mask, including where precipitation exists but classification fails. Terrain illumination changes luminance while preserving opacity. The raster uses nearest-neighbour sampling. The standard pass remains opaque. Only the separate pass above the outdoor basemap uses 42% opacity (MapLibre zoom 11 and above) to retain embedded geography. This display setting does not affect the phase diagnosis.
 
 Windy’s interface and labels remain above the overlay.
 
