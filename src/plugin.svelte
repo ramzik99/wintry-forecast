@@ -17,6 +17,7 @@
       <div class="top-controls">
         <button class="settings-button" type="button" aria-label="Open Wintry settings" title="Colours, units and data status" on:click={() => settingsOpen = true}>⚙</button>
         <button class="hide-button" type="button" aria-label="Hide Wintry forecast panel" title="Hide" on:click={() => panelHidden = true}>−</button>
+        <button class="close-plugin" type="button" aria-label="Close Wintry forecast" title="Close Wintry forecast" on:click={() => broadcast.emit('rqstClose', config.name)}>×</button>
         <label class="switch"><input type="checkbox" aria-label="Enable Wintry forecast" bind:checked={enabled} on:change={toggleEnabled} /><span>{enabled ? 'On' : 'Off'}</span></label>
       </div>
     </div>
@@ -108,6 +109,7 @@
   import { onDestroy, onMount } from 'svelte';
   import PrecipitationLegend from './PrecipitationLegend.svelte';
   import { map } from '@windy/map';
+  import broadcast from '@windy/broadcast';
   import store from '@windy/store';
   import { createFullRenderingParams, getDataZoom } from '@windy/renderUtils';
   import { TileLayerInterpolator } from '@windy/tileInterpolator';
@@ -422,11 +424,11 @@
 
   function showClickLabel(lat:number,lon:number,mainText:string,detailHtml='',snowlineColor='#fff',status:ProbeStatus='neutral',phaseKey:string|null=null){clearClickLayer();clickLayer=L.layerGroup().addTo(map);const accent=phaseKey?(PRECIP_TYPE_COLOURS as Record<string,string>)[phaseKey]??statusColor(status):statusColor(status);L.marker([lat,lon],{interactive:false,keyboard:false,zIndexOffset:2100,icon:L.divIcon({className:'wintry-point-pointer',html:`<span style="--probe-accent:${accent}"></span>`,iconSize:[14,14],iconAnchor:[7,7]})}).addTo(clickLayer);const detail=detailHtml?`<div class="snowline-label-detail">${detailHtml}</div>`:'',saved=isCurrentFavourite(),actions=clickedPoint&&clickedLatLon?`<button class="snowline-label-chart" type="button" aria-label="Open forecast" title="Open forecast">Forecast</button><button class="snowline-label-favourite${saved?' saved':''}" type="button" aria-label="${saved?'Remove saved location':'Save location'}" title="${saved?'Remove saved location':'Save location'}">${saved?'Saved':'Save'}</button><button class="snowline-label-share" type="button" aria-label="Copy Wintry forecast details" title="Copy Wintry forecast details">Copy</button>`:'',dry=mainText==='DRY';const marker=L.marker([lat,lon],{interactive:true,bubblingMouseEvents:false,zIndexOffset:2000,icon:L.divIcon({className:`snowline-click-label snowline-probe-${status}${dry?' snowline-card-dry':''}`,html:`<span style="--snowline-color:${snowlineColor};--probe-accent:${accent}">${actions}<button class="snowline-label-close" type="button" aria-label="Close Wintry forecast label" title="Close">×</button><div class="snowline-point-place">${escapeLabelText(clickedPlaceName||formatCoordinate(lat,lon))}</div><b>${mainText}</b>${detail}</span>`,iconSize:[0,0],iconAnchor:[0,0]})}).addTo(clickLayer);marker.on('click',(event:any)=>{const original=event?.originalEvent,target=original?.target as HTMLElement|undefined,graph=target?.closest?.('.snowline-label-chart'),jump=target?.closest?.('.snowline-event-jump'),fav=target?.closest?.('.snowline-label-favourite') as HTMLButtonElement|null,share=target?.closest?.('.snowline-label-share') as HTMLButtonElement|null,close=target?.closest?.('.snowline-label-close');if(!graph&&!jump&&!fav&&!share&&!close)return;try{L.DomEvent.stop(original)}catch{}if(graph){if(clickedPoint){forecastTab='graph';chartOpen=true}return}if(jump&&clickedNextEventTime!==null){try{(store as any).set('timestamp',clickedNextEventTime)}catch{}forecastTab='graph';chartOpen=true;return}if(fav){void toggleCurrentFavourite(fav);return}if(share){void shareCurrentPoint(share);return}clearPointState(true)})}
 
-  function updatePersistentClickLabel(){if(!enabled){clearClickLayer();return}if(!clickedPoint||!clickedLatLon||!clickedPoint.times.length)return;clickedNextEventTime=null;const[lat,lon]=clickedLatLon,target=getStoreTimestamp(),first=clickedPoint.times[0],end=Math.min(clickedPoint.times.at(-1)!,first+MAX_FORECAST_HOURS*3600_000);if(target<first-30*60_000||target>end+30*60_000){showClickLabel(lat,lon,'Outside +144 h');return}const index=forecastIntervalIndex(clickedPoint.times,target);if(index<0){showClickLabel(lat,lon,'Forecast unavailable at this time');return}const valid=clickedPoint.times[index],profile=buildProfile(clickedPoint.forecast,index),slr=wetBulbZeroHeight(profile),snowline=slr.snowLevelM!==null&&Number.isFinite(slr.snowLevelM)?slr.snowLevelM:null;if(snowline===null){
+  function updatePersistentClickLabel(){if(!enabled){clearClickLayer();return}if(!clickedPoint||!clickedLatLon||!clickedPoint.times.length)return;clickedNextEventTime=null;const[lat,lon]=clickedLatLon,target=getStoreTimestamp(),first=clickedPoint.times[0],end=Math.min(clickedPoint.times.at(-1)!,first+MAX_FORECAST_HOURS*3600_000);if(target<first-30*60_000||target>end+30*60_000){showClickLabel(lat,lon,'Outside available forecast');return}const index=forecastIntervalIndex(clickedPoint.times,target);if(index<0){showClickLabel(lat,lon,'Forecast unavailable at this time');return}const valid=clickedPoint.times[index],profile=buildProfile(clickedPoint.forecast,index),slr=wetBulbZeroHeight(profile),snowline=slr.snowLevelM!==null&&Number.isFinite(slr.snowLevelM)?slr.snowLevelM:null;if(snowline===null){
       const precip=precipMmAtTime(clickedPoint.forecast,clickedPoint.times,target),phase=clickedMapElevationM!==null&&isPrecipitating(precip)?phaseAt(clickedPoint,index,clickedMapElevationM):null;
       const detail=`<div class="snowline-valid">${shortValid(valid)}</div><div class="snowline-label-grid">${metricTile('Terrain',formatElevation(clickedMapElevationM,unitSystem),'metric-terrain')}${metricTile('Avg precip',formatPrecip(precip,unitSystem),'')}</div>`;
-      showClickLabel(lat,lon,phase?`${phase.icon} ${precipitationLabel(phase).toUpperCase()}`:precip===0?'DRY':'—',detail,'#fff','neutral',phase?.key??null);return
-    }const rounded=Math.round(snowline/10)*10,tendency=tendencyText(clickedPoint,index),precip=precipMmAtTime(clickedPoint.forecast,clickedPoint.times,target),hasPrecip=isPrecipitating(precip);if(clickedMapElevationM!==null&&Number.isFinite(clickedMapElevationM)){const terrain=Math.round(clickedMapElevationM/10)*10,difference=clickedMapElevationM-snowline,status=statusForDifference(difference),phase=hasPrecip?terrainPrecipitationType(profile,clickedMapElevationM):null;const grid=labelGrid({valid:shortValid(valid),terrain,snowline:rounded,difference,precip,hasPrecip});if(phase){showClickLabel(lat,lon,`${phase.icon} ${precipitationLabel(phase).toUpperCase()}`,grid,colorForLevel(snowline),status,phase?.key??null);return}showClickLabel(lat,lon,conditionLabel(precip,phase).toUpperCase(),grid,colorForLevel(snowline),status,phase?.key??null);return}showClickLabel(lat,lon,formatElevation(rounded,unitSystem),`<div class="snowline-label-grid"><span><small>Valid</small><strong>${shortValid(valid)}</strong></span><span><small>Trend</small><strong>${tendency||'—'}</strong></span></div>`,colorForLevel(snowline),'neutral')}
+      showClickLabel(lat,lon,phase?`${phase.icon} ${precipitationLabel(phase).toUpperCase()}`:precip===0?'DRY':precip===null?'PRECIP UNAVAILABLE':'TYPE UNKNOWN',detail,'#fff','neutral',phase?.key??null);return
+    }const rounded=Math.round(snowline/10)*10,precip=precipMmAtTime(clickedPoint.forecast,clickedPoint.times,target),hasPrecip=isPrecipitating(precip);if(clickedMapElevationM!==null&&Number.isFinite(clickedMapElevationM)){const terrain=Math.round(clickedMapElevationM/10)*10,difference=clickedMapElevationM-snowline,status=statusForDifference(difference),phase=hasPrecip?terrainPrecipitationType(profile,clickedMapElevationM):null;const grid=labelGrid({valid:shortValid(valid),terrain,snowline:rounded,difference,precip,hasPrecip});if(phase){showClickLabel(lat,lon,`${phase.icon} ${precipitationLabel(phase).toUpperCase()}`,grid,colorForLevel(snowline),status,phase?.key??null);return}showClickLabel(lat,lon,(hasPrecip?'TYPE UNKNOWN':conditionLabel(precip,phase).toUpperCase()),grid,colorForLevel(snowline),status,phase?.key??null);return}showClickLabel(lat,lon,precip===0?'DRY':precip===null?'PRECIP UNAVAILABLE':'TYPE UNKNOWN',`<div class="snowline-valid">${shortValid(valid)} · Terrain unavailable</div><div class="snowline-label-grid">${metricTile('Snowline',formatElevation(rounded,unitSystem),'metric-snowline')}${metricTile('Avg precip',formatPrecip(precip,unitSystem),'')}</div>`,colorForLevel(snowline),'neutral')}
 
   async function probeLocation(lat:number,lon:number,source:PointSource,placeName:string|null=null){
     if(!enabled||destroyed||!Number.isFinite(lat)||!Number.isFinite(lon))return;
@@ -860,7 +862,7 @@
     max-width:calc(100vw - 32px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
   }
   .snowline-panel{
-    width:280px;padding:10px;border:1px solid #355363;border-radius:12px;
+    width:294px;padding:10px;border:1px solid #355363;border-radius:12px;
     background:linear-gradient(155deg,#142b3b,#0c1822);
     max-height:calc(100vh - var(--wintry-bottom-clearance,84px) - 80px - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px));
     max-height:calc(100dvh - var(--wintry-bottom-clearance,84px) - 80px - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px));
@@ -944,4 +946,16 @@
   :global(#device-mobile) .point-tools strong{max-height:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   :global(#device-mobile) .loading-ring{width:30px;height:30px;flex-basis:30px}
   :global(#device-mobile) .loading-ring span{width:24px;height:24px;font-size:9px}
+  .top-row{flex-wrap:wrap}
+  .title{font:700 14px/1.2 Arial,sans-serif}
+  .top-controls .switch{order:-1}
+  .layer-controls{width:100%;box-sizing:border-box}
+  .layer-controls label{min-width:0;box-sizing:border-box}
+  .point-tools strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .close-plugin{display:grid;place-items:center;width:32px;height:32px;padding:0;cursor:pointer;
+    background:#203948;color:#f2faff;border:1px solid #446476;border-radius:7px;font:22px/1 Arial,sans-serif}
+  .close-plugin:hover{background:#853748;border-color:#f19aaa}
+  .top-controls button:focus-visible{outline:2px solid #8de4ff;outline-offset:2px}
+  :global(#device-mobile) .close-plugin{display:none}
+  @media(pointer:coarse){.close-plugin{min-height:40px}}
 </style>

@@ -33,4 +33,8 @@ Dry and missing-data areas show neutral terrain. Inspect the point forecast to d
 
 Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. The phase thresholds remain uncalibrated; see [METHODS.md](METHODS.md). Observed precipitation-type validation is still outstanding.
 
+## Development preview (1000.1.32)
+
+On desktop, minus collapses the panel while × requests a full close through Windy. In the point forecast, dark intervals are dry, stripes indicate unknown precipitation or type, and dots indicate a low-confidence phase. These are diagnostic flags, not calibrated probabilities. Bars follow the supported source intervals. The install link above remains the previous release.
+
 Current release: **1000.1.30**.
