@@ -5,7 +5,7 @@ A Windy plugin for **snowline and precipitation type at local terrain**, with a 
 ## Install and use
 
 1. Sign in to [Windy](https://www.windy.com/), then choose **Menu → Extend your Windy → Install Windy Plugin**.
-2. Paste the [1000.1.34 plugin URL](https://windy-plugins.com/458307/windy-plugin-snowline-map-100m/1000.1.34/plugin.min.js) into Windy’s plugin URL field.
+2. Paste the [1000.1.35 plugin URL](https://windy-plugins.com/458307/windy-plugin-snowline-map-100m/1000.1.35/plugin.min.js) into Windy’s plugin URL field.
 3. Search for a place or click the map.
 4. Choose a time on Windy’s timeline. Read the type at that point, then use **Forecast** for timing or **Sounding** for the vertical profile.
 
@@ -33,8 +33,8 @@ On the active shading layer, dry areas show neutral terrain. Slate dots mark uns
 
 Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. The phase thresholds remain uncalibrated; see [METHODS.md](METHODS.md). Observed precipitation-type validation is still outstanding.
 
-## Changes in 1000.1.34
+## Changes in 1000.1.35
 
-On desktop, minus collapses the panel while × requests a full close through Windy. In the point forecast, dark intervals are dry, stripes indicate unknown precipitation or type, and dots indicate a low-confidence phase. These are diagnostic flags, not calibrated probabilities. Bars follow the supported source intervals.
+Closing the plugin now clears the panel even when lightning data is still loading. On desktop, minus collapses the panel while × requests a full close through Windy. In the point forecast, dark intervals are dry, stripes indicate unknown precipitation or type, and dots indicate a low-confidence phase. These are diagnostic flags, not calibrated probabilities. Bars follow the supported source intervals.
 
-Current release: **1000.1.34**.
+Current release: **1000.1.35**.
