@@ -166,5 +166,14 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
     if (risk.level) elevated++;
     classes[i] = risk.level;
   }
-  return { classes, rows, cols, available, adjusted, visibilityCount, windy, elevated, valid, run, viewport: pixelSize };
+  // Reuse only the visibility tiles already loaded for this view.
+  function visibilityAt(lat, lon) {
+    if (!vLayer || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const pos = tilePosition(lat, lon, vLayer.zoom);
+    const tile = vLayer.tiles.get(pos.y * 2 ** vLayer.zoom + pos.x)?.tile;
+    if (!tile) return null;
+    const m = channelAt(tile, visibility, pos.fraction, 'R');
+    return Number.isFinite(m) && m >= 0 ? m : null;
+  }
+  return { visibilityAt, classes, rows, cols, available, adjusted, visibilityCount, windy, elevated, valid, run, viewport: pixelSize };
 }

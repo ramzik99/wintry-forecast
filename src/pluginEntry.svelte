@@ -13,7 +13,7 @@
   import { mountControllerDock } from './controllerDock.mjs';
   import { HOUR, LEVELS, nearestRow, pointForecast } from './fog.mjs';
   import { createTerrainSupport, TERRAIN_MIN_ZOOM } from './terrainSupport';
-  import { terrainOffset, forecastEstimate } from './terrainFog.mjs';
+  import { terrainOffset, forecastEstimate, withMapVisibility } from './terrainFog.mjs';
   import { fogViewKey, mountFogCanvas, setFogCanvasVisible, sizeFogCanvas } from './fogOverlay.mjs';
   import { renderFogRaster } from './fogRaster.mjs';
   import { loadFogGrid } from './fogMap.mjs';
@@ -42,8 +42,9 @@
   const temp = (value: number | null) => value === null ? '—' : value.toFixed(1) + ' °C';
   const speed = (value: number | null) => value === null ? '—' : value.toFixed(1) + ' m/s';
   const distance = (value: number) => value < 1000 ? Math.round(value) + ' m' : (value / 1000).toFixed(1) + ' km';
-  $: current = nearestRow(rows, timestamp);
-  $: outlook = current ? rows.filter(row => row.time >= current.time && row.time <= current.time + 24 * HOUR) : [];
+  $: displayedRows = rows.map(row => withMapVisibility(row, frame, location, pointRun));
+  $: current = nearestRow(displayedRows, timestamp);
+  $: outlook = current ? displayedRows.filter(row => row.time >= current.time && row.time <= current.time + 24 * HOUR) : [];
   $: estimate = current?.estimate;
   $: modelLabel = products[product]?.modelName ?? (product.toUpperCase() || 'Unavailable');
 
@@ -289,7 +290,7 @@
               <div><dt>Dew point</dt><dd>{temp(estimate.dewPoint)}</dd></div>
               <div><dt>T − Td</dt><dd>{temp(estimate.risk?.spread ?? null)}</dd></div>
             </dl>
-            <p class="message point-weather">Model wind {speed(estimate.wind)}{#if estimate.visibility !== null} · Visibility {distance(estimate.visibility)}{/if}</p>
+            <p class="message point-weather">Model wind {speed(estimate.wind)}{#if estimate.visibility !== null} · Visibility {distance(estimate.visibility)}{:else} · Visibility unavailable{/if}</p>
             {:else}
               <p class="message" data-testid="fog-point-unsupported">Surface data unavailable at this time.</p>
             {/if}
@@ -306,6 +307,7 @@
                     {/each}
                   </tbody>
                 </table>
+                {#if outlook.some(row => row.visibility === null)}<p class="message">Without visibility, likelihood is capped at Elevated.</p>{/if}
                 {#if outlook.some(row => row.estimate && !row.estimate.adjusted)}<p class="message">* Model surface</p>{/if}
               </div>
             </details>

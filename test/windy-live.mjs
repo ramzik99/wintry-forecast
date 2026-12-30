@@ -89,12 +89,16 @@ try {
         position: getComputedStyle(el).position,
       }));
       assert.deepEqual(key, { background:'rgba(0, 0, 0, 0)', label:'rgb(219, 233, 250)', position:'static' });
-      await page.evaluate(()=>window.fogHost.svelteApp.onopen({lat:46.55,lon:11.81}));
+      await page.evaluate(()=>window.fogHost.svelteApp.onopen({lat:32.021,lon:35.791}));
       const pointStatus = page.getByTestId('fog-point-ready').or(page.getByTestId('fog-point-unsupported'));
       await pointStatus.waitFor({timeout:30_000});
       const panel = page.getByRole('region',{name:'Fog Forecast'});
       const values = panel.locator('.point-values');
       if (await page.getByTestId('fog-point-ready').count()) {
+        const weather = await panel.locator('.point-weather').innerText();
+        console.log('Fuheis point',weather);
+        if (Number(await canvas.getAttribute('data-visibility-samples'))===covered)
+          assert.match(weather,/Visibility [0-9.]+ (km|m)/);
         assert.deepEqual(await values.locator('dt').allTextContents(), ['Temperature','Dew point','T − Td']);
         for (const value of await values.locator('dd').allTextContents()) assert.match(value, /^-?[\d.]+ °C$/);
         assert.match(await panel.getByTestId('fog-terrain-point').innerText(),/^(Terrain-adjusted|Model surface) forecast$/);

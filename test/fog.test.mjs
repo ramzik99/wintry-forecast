@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diagnoseFog, instant, nearestRow, pointForecast, toCelsius, HOUR } from '../src/fog.mjs';
-import { terrainOffset, diagnoseAtTerrain, blendedOffset } from '../src/terrainFog.mjs';
+import { terrainOffset, diagnoseAtTerrain, blendedOffset, withMapVisibility } from '../src/terrainFog.mjs';
 import { renderFogRaster, UNAVAILABLE } from '../src/fogRaster.mjs';
 import { loadFogGrid, fogGridSize, MAX_FOG_SAMPLES } from '../src/fogMap.mjs';
 
@@ -203,6 +203,14 @@ test('visibility must match the forecast frame, and remains optional', async () 
   const create = opts.createParams;
   const grid = await loadFogGrid(opts);
   assert.equal(grid.visibilityCount,grid.available);
+  const raw = { temperature: 5, dewPoint: 5, wind: 12, visibility: null, risk: diagnoseFog(5,5,12) };
+  const row = { ...raw, time: valid, estimate: raw };
+  const place = {lat:32, lon:36};
+  assert.equal(withMapVisibility(row,grid,place,valid).estimate.risk.level,2);
+  assert.equal(withMapVisibility(row,grid,place,valid-HOUR),row);
+  assert.equal(withMapVisibility({...row,time:valid+HOUR},grid,place,valid).visibility,null);
+  assert.equal(withMapVisibility(row,grid,{lat:0,lon:-140},valid),row);
+  assert.equal(row.visibility,null);
   assert.equal(grid.classes[0],2);
   for (const change of [{path:'2026120501'}, {refTime:valid-HOUR}]) {
     opts.createParams = async (field, input) => ({...await create(field,input), ...(field==='visibility' ? change : {})});

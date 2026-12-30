@@ -10,4 +10,6 @@ These are uncalibrated screening rules. Near-saturation does not establish the p
 
 At overview zoom the map uses model surface data. From zoom 8 it adjusts temperature and dew point where profiles from the matching run and time bracket local terrain within 700 m above model ground. Below model terrain or with insufficient support it retains model surface values. The map reports mixed coverage and the point table marks model surface estimates with an asterisk. The map uses Terrarium elevations and blended profiles. Point forecasts use Windy elevations when available and a local model profile, so small differences are expected.
 
+If the point feed omits visibility, the selected step can reuse a matching map tile. Other hours without visibility cannot reach High.
+
 Run npm install, npm test and npm run build. The live test uses Playwright Chromium and node test/windy-live.mjs.

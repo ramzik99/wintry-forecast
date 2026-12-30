@@ -96,3 +96,13 @@ export function forecastEstimate(raw, offset) {
   const adjusted = diagnoseAtTerrain(raw, offset);
   return adjusted ? { ...adjusted, adjusted: true } : { ...raw, adjusted: false };
 }
+
+export function withMapVisibility(row, frame, location, run) {
+  if (!row?.estimate || row.visibility != null || !location || !frame ||
+      !Number.isFinite(run) || frame.run !== run || frame.valid !== row.time) return row;
+  const visibility = frame.visibilityAt(location.lat, location.lon);
+  if (!Number.isFinite(visibility) || visibility < 0) return row;
+  const { temperature, dewPoint, wind } = row.estimate;
+  const risk = diagnoseFog(temperature, dewPoint, wind, visibility);
+  return { ...row, visibility, estimate: { ...row.estimate, visibility, risk } };
+}
