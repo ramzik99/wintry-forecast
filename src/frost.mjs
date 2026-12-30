@@ -1,17 +1,15 @@
-// Idealized neutral log profile with assumed thermal roughness of 1 mm.
-const fraction = Math.log(51) / Math.log(2001);
 export const hour = 3600000;
 export const wrap = lon => ((lon+180)%360+360)%360-180;
 export function diagnose(air, skin, dew) {
-  if (![air,skin].every(t=>Number.isFinite(t)&&t>=-100&&t<=90)) return null;
-  const t = skin + fraction * (air - skin);
+  if (!Number.isFinite(skin) || skin < -100 || skin > 90) return null;
+  if (!Number.isFinite(air) || air < -100 || air > 90) air = null;
+  const t = skin;
   // Water dew point -> vapour pressure ratio -> ice saturation temperature.
   const a = Number.isFinite(dew) && dew>=-100 && dew<=60 ?
-    17.62 * Math.min(dew,air)/(243.12+Math.min(dew,air)) : null;
+    17.62 * Math.min(dew,air ?? dew)/(243.12+Math.min(dew,air ?? dew)) : null;
   const fp = a===null ? null : Math.min(0,272.62*a/(22.46-a));
   const [label,color] = t<=-2 ? ['−2°C or colder','#553398'] :
-    t<=0 ? ['Freezing at 5 cm','#1252aa'] :
-    skin<=0 ? ['Surface freeze possible','#006578'] :
+    t<=0 ? ['At or below 0°C','#1252aa'] :
     t<=2 ? ['Near freezing','#975100'] : ['Above 2°C','#314453'];
   return {t,skin,air,fp,label,color,ice:fp===null?null:skin<=fp};
 }

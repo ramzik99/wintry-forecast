@@ -60,7 +60,15 @@ jobs:
           tar --exclude='*.map' -cf ../plugin.tar .
 
           echo "Publishing plugin..."
-          curl -s --fail-with-body \
+          curl -sS --fail-with-body \
             -X POST 'https://node.windy.com/plugins/v1.0/upload' \
             -H "x-windy-api-key: ${WINDY_API_KEY}" \
-            -F "plugin_archive=@../plugin.tar"
+            -F "plugin_archive=@../plugin.tar" -o ../release.json
+          url="$(jq -er '.installUrl' ../release.json)"
+          echo "$url"
+          test "$url" = "https://windy-plugins.com/458307/windy-plugin-frost-forecast/0.2.0/plugin.min.js"
+          curl -fsSL --retry 5 --retry-all-errors "$url" -o ../published.mjs
+          node --check ../published.mjs
+          grep -Fq 'surface_temperature' ../published.mjs
+          grep -Fq 'Surface temperature' ../published.mjs
+          if grep -Fq 'Freezing at 5 cm' ../published.mjs; then exit 1; fi

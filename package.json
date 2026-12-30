@@ -1,7 +1,7 @@
 {
   "name": "windy-plugin-frost-forecast",
-  "version": "0.1.1",
-  "description": "Experimental 5 cm temperature and frost outlook over short grass",
+  "version": "0.2.0",
+  "description": "ECMWF surface temperature and 24-hour frost outlook",
   "type": "module",
   "main": "dist/plugin.min.js",
   "scripts": {

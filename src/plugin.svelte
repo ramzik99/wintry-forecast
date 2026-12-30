@@ -42,7 +42,7 @@
         const raw=await res.json();
         const list=Array.isArray(raw)?raw:[raw];
         const rows=list.map(v=>parse(v.hourly));
-        if(rows.length!==places.length||!rows.some(r=>r.size))throw new Error('Missing forecast fields.');
+        if(rows.length!==places.length||!rows.some(r=>r.size))throw new Error('Surface temperature unavailable.');
         data={saved:Date.now(),rows};
         if(cache.size>=16)cache.delete(cache.keys().next().value);
         cache.set(String(params),data);
@@ -75,7 +75,7 @@
       const d=p.rows.get(at);
       if(!d)continue;
       const lon=p.lon+360*Math.round((map.getCenter().lng-p.lon)/360);
-      const icon=L.divIcon({className:'grass-frost-sample',iconSize:[40,20],iconAnchor:[20,10],
+      const icon=L.divIcon({className:'surface-frost-sample',iconSize:[40,20],iconAnchor:[20,10],
         html:'<div style="border:1px solid #ffffff99;border-radius:6px;text-align:center;font:600 12px/19px system-ui;color:white;background:'+d.color+'">'+fmt(d.t)+'</div>'});
       L.marker([p.lat,lon],{icon,interactive:false,keyboard:false,zIndexOffset:-200}).addTo(layer);
     }
@@ -98,8 +98,8 @@
     active={};marker?.remove();layer?.remove();
   });
 </script>
-<section aria-label="Grass frost forecast" tabindex="0">
-  <header>Grass frost <span>5 cm · °C</span></header>
+<section aria-label="Surface frost forecast" tabindex="0">
+  <header>Surface temperature <span>°C</span></header>
   <small>ECMWF 0.25° · {stamp(time)} · device time</small>
   {#if site}<small>{coord(site)} · Tap map to move</small>{/if}
   <div aria-live="polite">
@@ -107,18 +107,18 @@
     {:else if error}{error} <button on:click={()=>selectMapPoint(site.lat,site.lon)}>Retry</button>
     {:else if d}
       <div class="value" style:background={d.color}><strong>{fmt(d.t)}</strong>{d.label}</div>
-      <div class="pair"><span>2 m air <b>{fmt(d.air)}</b></span><span>Surface <b>{fmt(d.skin)}</b></span></div>
+      <div class="pair"><span>2 m air <b>{fmt(d.air)}</b></span><span>Frost point <b>{fmt(d.fp)}</b></span></div>
       <div class="pair"><span>Wind {d.wind?.toFixed(1)??'—'} m/s</span><span>Cloud {d.cloud??'—'}%</span></div>
-      {#if d.skin<=0}<p>{d.ice===null?'Moisture unknown':d.ice?'Hoar frost possible':'Dry freeze possible'} · Frost point {fmt(d.fp)}</p>{/if}
+      {#if d.skin<=0}<p>{d.ice===null?'Moisture unknown':d.ice?'Hoar frost possible':'Dry freeze possible'}</p>{/if}
     {:else}No data for this hour. Choose a time within the next seven days.{/if}
     {#if summary}
       <article>
-        <small>Next 24 h · {summary.count}/24 samples</small>
+        <small>Surface · 24 h · {summary.count}/24 samples</small>
         <button on:click={()=>store.set('timestamp',summary.low.time)}>Low {fmt(summary.low.t)} · {stamp(summary.low.time)} ↗</button>
         {#if summary.first}
           <button on:click={()=>store.set('timestamp',summary.first.time)}>First ≤0° · {stamp(summary.first.time)} ↗</button>
         {/if}
-        <small>{summary.freezes} hours ≤ 0°C</small>
+        <small>{summary.freezes} hourly samples ≤ 0°C</small>
       </article>
     {/if}
   </div>

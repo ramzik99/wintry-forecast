@@ -11,7 +11,7 @@ for(const [device,width,height] of [['desktop',1366,640],['desktop',1024,510],['
  const file=join(dir,'check.html');
  writeFileSync(file,`<!doctype html><style>body{margin:0}#plugin-windy-plugin-frost-forecast{position:fixed;right:0;bottom:0;height:200px;width:${device==='mobile'?'100%':'320px'};padding:14px;box-sizing:border-box}${css}</style>
  <body id="device-${device}"><div id="plugin-windy-plugin-frost-forecast"><section>
- <header>Grass frost <span>5 cm · °C</span></header><small>ECMWF 0.25° · Tue 21:00 · device time</small>
+ <header>Surface temperature <span>°C</span></header><small>ECMWF 0.25° · Tue 21:00 · device time</small>
  <div class="value"><strong>−2.0°</strong>−2°C or colder</div>
  <div style="height:340px"></div>
  <article><button>First ≤0° · Wednesday 05:00 ↗</button></article>
