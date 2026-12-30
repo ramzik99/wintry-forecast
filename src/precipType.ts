@@ -19,18 +19,16 @@ export interface TerrainPrecipType {
   surfaceWetBulbC: number;
   meltingDegreeMetres: number;
   refreezingDegreeMetres: number;
+  meltingJkg: number;
+  refreezingJkg: number;
+  iceProbability: number | null;
+  probabilities: ReturnType<typeof phaseProbabilities> | null;
 }
 
 /** Qualify a model estimate without discarding its best-supported phase. */
 export function precipitationLabel(phase: Pick<TerrainPrecipType, 'label' | 'confidence'>, confidence = phase.confidence): string {
   return confidence === 'low' ? `${phase.label} possible` : phase.label;
 }
-
-const WARM_NODE_C = 0.2;
-const MIN_MELTING_DM = 150;
-const PARTIAL_MELTING_DM = 500;
-const FULL_MELTING_DM = 1100;
-const ICE_PELLET_REFREEZE_DM = 800;
 
 function interpolateAtHeight(a: ProfilePoint, b: ProfilePoint, heightM: number): ProfilePoint {
   const dz = b.heightM - a.heightM;
@@ -106,79 +104,112 @@ function integrateSigned(points: ProfilePoint[], sign: 'positive' | 'negative', 
   return sum;
 }
 
-function classifyConfidence(points: ProfilePoint[], extrapolated: boolean, warmDM: number, coldDM: number): TerrainPrecipConfidence {
-  if (extrapolated) return 'low';
-  let maxGap = 0;
-  for (let i = 1; i < points.length; i++) maxGap = Math.max(maxGap, points[i].heightM - points[i - 1].heightM);
-  if (maxGap > 1400) return 'low';
+// Birk et al. (2021), Eqs. 1, 2, 7–9 and appendix. Probabilities
+// describe occurrence conditional on precipitation and may overlap.
+const percent = (value: number) => Math.max(0, Math.min(100, value));
+const ENERGY_PER_DEGREE_METRE = 9.80665 / 273.15;
 
-  const near = (value: number, threshold: number, margin: number) => Math.abs(value - threshold) <= margin;
-  if (
-    near(warmDM, MIN_MELTING_DM, 90) ||
-    near(warmDM, PARTIAL_MELTING_DM, 180) ||
-    near(warmDM, FULL_MELTING_DM, 260) ||
-    near(coldDM, ICE_PELLET_REFREEZE_DM, 220)
-  ) return 'medium';
-  return maxGap <= 850 ? 'high' : 'medium';
+export function icePercent(t: number) {
+  if (t <= -15) return 100;
+  if (t >= -7) return 0;
+  return percent((((-0.065*t - 3.1544)*t - 56.414)*t - 449.6)*t - 1308);
 }
 
-function result(
-  key: TerrainPrecipTypeKey,
-  label: string,
-  icon: string,
-  detail: string,
-  confidence: TerrainPrecipConfidence,
-  surfaceWetBulbC: number,
-  meltingDegreeMetres: number,
-  refreezingDegreeMetres: number,
-): TerrainPrecipType {
-  return {
-    key,
-    label,
-    icon,
-    detail,
-    confidence,
-    surfaceWetBulbC,
-    meltingDegreeMetres,
-    refreezingDegreeMetres,
-  };
+function humidity(p: ProfilePoint) {
+  // Dew point is referenced to liquid. Use saturation over ice below zero.
+  const t = p.tempC, td = Math.min(t, p.dewpointC);
+  const exponent = t < 0 ? 22.46*t/(272.62+t) : 17.67*t/(243.5+t);
+  return 100 * Math.exp(17.67*td/(243.5+td) - exponent);
 }
 
-/** Terrain-aware precipitation type from the wet-bulb vertical profile. */
-export function terrainPrecipitationType(profile: ProfilePoint[], terrainM: number): TerrainPrecipType | null {
-  const prepared = terrainProfile(profile, terrainM);
-  if (!prepared) return null;
-  const points = prepared.points;
-  const surfaceTw = points[0].wetBulbC;
-
-  let warmBottom=Infinity;
-  for(const point of points)if(point.wetBulbC>WARM_NODE_C){warmBottom=point.heightM;break;}
-  const warmDM = integrateSigned(points, 'positive');
-  const coldDM = Number.isFinite(warmBottom) ? integrateSigned(points, 'negative', warmBottom) : integrateSigned(points, 'negative');
-  const confidence = classifyConfidence(points, prepared.extrapolated, warmDM, coldDM);
-  const approximate = confidence === 'low' ? '~ ' : '';
-
-  if (warmDM < MIN_MELTING_DM) {
-    if (surfaceTw <= -0.7) return result('snow', 'Snow', '❄', `${approximate}Cold column`, confidence, surfaceTw, warmDM, coldDM);
-    if (surfaceTw <= 0.6) return result('wet-snow', 'Wet snow', '❄', `${approximate}Near-melting snow`, confidence, surfaceTw, warmDM, coldDM);
-    return result('mix', 'Rain / snow mix', '🌨', `${approximate}Marginal melting near terrain`, confidence, surfaceTw, warmDM, coldDM);
-  }
-
-  if (warmDM < PARTIAL_MELTING_DM) {
-    if (surfaceTw <= 0.3) return result('wet-snow', 'Wet snow', '❄', `${approximate}Partial melting`, confidence, surfaceTw, warmDM, coldDM);
-    return result('mix', 'Rain / snow mix', '🌨', `${approximate}Partial melting`, confidence, surfaceTw, warmDM, coldDM);
-  }
-
-  if (surfaceTw <= 0 && warmDM >= PARTIAL_MELTING_DM) {
-    if (coldDM >= ICE_PELLET_REFREEZE_DM) {
-      return result('ice-pellets', 'Ice pellets', '🧊', `${approximate}Warm layer aloft · refreezing below`, confidence, surfaceTw, warmDM, coldDM);
+export function generationIce(points: ProfilePoint[]): number | null {
+  if (!points.length) return null;
+  let moistDepth = 0, dryDepth = 0, coldest = Infinity, ice: number | null = null;
+  let rh = humidity(points[0]);
+  for (let i=1; i<points.length; i++) {
+    const a=points[i-1], b=points[i], dz=b.heightM-a.heightM;
+    const next=humidity(b);
+    if (!Number.isFinite(rh+next) || dz<=0) return null;
+    const wetA=rh>75, wetB=next>75;
+    const cross = wetA===wetB ? 0 : (75-rh)/(next-rh);
+    const start = wetA ? 0 : wetB ? cross : 1;
+    const end = wetB ? 1 : wetA ? cross : 1;
+    dryDepth += start*dz;
+    // Scanning upward, a deep dry layer rules out all sources above it.
+    if (dryDepth>1500) break;
+    if (end>start) {
+      dryDepth=0;
+      moistDepth+=(end-start)*dz;
+      const dt=b.tempC-a.tempC;
+      coldest=Math.min(coldest,a.tempC+dt*start,a.tempC+dt*end);
+      if (moistDepth>1000) {
+        ice=Math.max(ice ?? 0, icePercent(coldest));
+        if (ice===100) return 100;
+      }
     }
-    return result('freezing-rain', 'Freezing rain', '⚠', `${approximate}Melted aloft · shallow surface cold layer`, confidence, surfaceTw, warmDM, coldDM);
+    if (!wetB) {
+      coldest=Infinity; moistDepth=0;
+      dryDepth+=(1-end)*dz;
+      if (dryDepth>1500) break;
+    }
+    rh=next;
   }
+  return ice;
+}
 
-  if (warmDM < FULL_MELTING_DM && surfaceTw <= 1.2) {
-    return result('mix', 'Rain / snow mix', '🌨', `${approximate}Incomplete melting`, confidence, surfaceTw, warmDM, coldDM);
+export function phaseProbabilities(me: number, re: number, ice: number, tw: number) {
+  const fraction = ice/100;
+  const snow = fraction*percent(1540*Math.exp(-0.29*me));
+  const pellets = me>0 && re>0 ? fraction*percent(2.3*re-42*Math.log1p(me)+3) : 0;
+  const melted = percent(-2.1*re+0.2*me+458)*Math.min(1,me/5);
+  const liquid = percent(100-ice+fraction*melted);
+  return { snow, pellets, rain:tw>0 ? liquid : 0, freezingRain:tw<=0 ? liquid : 0 };
+}
+
+const style = {
+  'rain': ['Rain','🌧','Liquid at terrain'],
+  'snow': ['Snow','❄','Snow survives melting'],
+  'wet-snow': ['Wet snow','❄','Snow near melting'],
+  'mix': ['Rain / snow mix','🌨','Rain and snow signals overlap'],
+  'ice-pellets': ['Ice pellets','🧊','Refreezing beneath a warm layer'],
+  'freezing-rain': ['Freezing rain','⚠','Supercooled liquid possible'],
+};
+
+export function terrainPrecipitationType(profile: ProfilePoint[], terrainM: number): TerrainPrecipType | null {
+  const prepared=terrainProfile(profile,terrainM);
+  if (!prepared) return null;
+  const {points,extrapolated}=prepared;
+  const tw=points[0].wetBulbC;
+  const warm=points.find(p=>p.wetBulbC>0);
+  const melt=integrateSigned(points,'positive');
+  const cold=warm ? integrateSigned(points,'negative',warm.heightM) : 0;
+  const me=melt*ENERGY_PER_DEGREE_METRE, re=cold*ENERGY_PER_DEGREE_METRE;
+  // A shallow, still-moist sounding can end inside the generating cloud.
+  const top=points[points.length-1];
+  const unresolvedTop=top.tempC>-15 && humidity(top)>75;
+  const ice=unresolvedTop ? null : generationIce(points);
+  // Unresolved ice is not evidence of a warm cloud. Give a qualified
+  // ice-origin scenario, withholding the four occurrence probabilities.
+  const scores=phaseProbabilities(me,re,ice ?? 100,tw);
+  const {snow,pellets,rain,freezingRain}=scores;
+  const liquid=Math.max(rain,freezingRain);
+  // Display policy only. The four outputs are not mutually exclusive.
+  let key: TerrainPrecipTypeKey;
+  if (pellets>=liquid && pellets>snow) key='ice-pellets';
+  else if (rain>=50 && snow>=50) key='mix';
+  else if (snow>=liquid) key=tw>=-0.7 ? 'wet-snow' : 'snow';
+  else key=tw>0 ? 'rain' : 'freezing-rain';
+  const overlap=Number(snow>=50)+Number(liquid>=50)+Number(pellets>=50)>1;
+  let gap=0;
+  for(let i=1;i<points.length;i++) {
+    if (points[i-1].tempC<=-20 && points[i].tempC<=-20) continue;
+    gap=Math.max(gap,points[i].heightM-points[i-1].heightM);
   }
-
-  return result('rain', 'Rain', '🌧', `${approximate}Melted before reaching terrain`, confidence, surfaceTw, warmDM, coldDM);
+  const confidence = extrapolated || gap>1400 || ice===null || (overlap && key!=='mix') ? 'low'
+    : gap>850 || overlap || (ice>0 && ice<100) || Math.abs(tw)<0.5 ? 'medium' : 'high';
+  const [label,icon,reason]=style[key];
+  const detail=ice===null ? 'Ice source unresolved · assuming ice aloft' : reason;
+  return { key,label,icon,detail,confidence,surfaceWetBulbC:tw,
+    meltingDegreeMetres:melt,refreezingDegreeMetres:cold,meltingJkg:me,refreezingJkg:re,
+    iceProbability:ice,probabilities:ice===null ? null : scores };
 }
