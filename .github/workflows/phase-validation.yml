@@ -20,15 +20,25 @@ jobs:
           ls test
           grep -nE 'terrainPrecipitationType|meltingDegree|Bourgouin|1000.1.35' test/*.mjs | cut -c1-170 | head -60
           python - <<'PY'
-          import urllib.request as u
-          for url in [
-            'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=OJAM&station=OJAI&station=OLBA&station=OSDI&data=tmpc&data=wxcodes&year1=2023&month1=2&day1=5&year2=2023&month2=2&day2=10&tz=Etc%2FUTC&format=onlycomma&latlon=yes&elev=yes',
-            'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=31.97&longitude=35.99&start_date=2023-02-05&end_date=2023-02-08&hourly=temperature_925hPa,dew_point_925hPa,geopotential_height_925hPa&models=ecmwf_ifs025',
-            'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=31.97&longitude=35.99&start_date=2022-01-26&end_date=2022-01-27&hourly=temperature_925hPa,dew_point_925hPa,geopotential_height_925hPa',
-            'https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20220126/12/atmos/gfs.t12z.pgrb2.0p25.f006.idx',
-            'https://www.ncei.noaa.gov/data/global-hourly/access/2022/40270099999.csv']:
+          import urllib.request as u, concurrent.futures as f
+          def probe(url):
             try:
-              b=u.urlopen(url,timeout=25).read().decode()
-              print(url[:62],len(b),b[:230],b[-130:],b.count('SN'))
-            except Exception as e: print(url[:70],e,getattr(e,'read',lambda: b'')()[:160])
+              b=u.urlopen(url,timeout=18).read().decode(errors='ignore')
+              print(url[:90],len(b),b[:85],b.count('SN'))
+              if 'history' in url: print([l for l in b.splitlines() if any(k in l for k in ['OJAI','OJAM','OLBA','OSDI','LLBG'])][:12])
+              if '40270' in url: print(next((s[:930] for s in b.splitlines() if '2022-01-26' in s and 'SN' in s),''))
+              if 'hourly=' in url:
+                import json
+                h=json.loads(b)['hourly']
+                print(url[70:130],[(k,sum(x!=None for x in v)) for k,v in h.items()])
+            except Exception as e: print(url[:85],e)
+          with f.ThreadPoolExecutor(6) as pool:
+            list(pool.map(probe,[
+              'https://www.ncei.noaa.gov/pub/data/noaa/isd-history.csv',
+              'https://noaa-global-hourly-pds.s3.amazonaws.com/2022/40270099999.csv',
+              'https://www.ncei.noaa.gov/access/services/data/v1?dataset=global-hourly&stations=40270099999&startDate=2022-01-25&endDate=2022-01-29&format=csv',
+              'https://www.ncei.noaa.gov/pub/data/noaa/2022/402700-99999-2022.gz',
+              'https://www.ncei.noaa.gov/pub/data/ghcn/hourly/v1/access/by-year/2022/GHCNh_JOM00040270_2022.psv',
+              'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=OJAM&data=wxcodes&sts=2022-01-25&ets=2022-01-30&format=onlycomma',
+              ]+['https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=31.97&longitude=35.99&start_date='+d+'&end_date='+d+'&hourly=temperature_925hPa,dew_point_925hPa,geopotential_height_925hPa,relative_humidity_700hPa,temperature_950hPa,temperature_500hPa,dew_point_500hPa'+model for d,model in [("2022-01-26",""),("2023-02-07","&models=gfs_global"),("2025-02-24","&models=ecmwf_ifs025")]]))
           PY
