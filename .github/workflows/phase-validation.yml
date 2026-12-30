@@ -16,24 +16,15 @@ jobs:
         with:
           node-version: 24
       - run: npm install && npm test && npm run build
-  compare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: |
-          mkdir -p phase-results
-          git show bda8298e4fe2f1f612f96563ec6718dc9240ab17:src/precipType.ts > phase-results/baseline.ts
-          python scripts/levant-phase.py
-          node scripts/score-phase.mjs
+      - name: Test live Windy desktop and mobile
+        run: |
+          npm install --no-save playwright@1.62.1
+          npx playwright install --with-deps chromium
+          node test/restored-1000-1-live.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: levant-phase
-          path: phase-results/
+          name: wintry-preview
+          path: |
+            dist/
+            test-output/

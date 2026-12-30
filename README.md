@@ -1,5 +1,7 @@
 # Wintry forecast
 
+**1000.1.36 preview** uses the Modified Bourgouin wet-bulb energy and cloud ice calculations. The existing six colours use a separate display rule. See [methods](METHODS.md). The install link below still points to the stable release.
+
 A Windy plugin for **snowline and precipitation type at local terrain**, with a point forecast and sounding.
 
 ## Install and use
@@ -31,7 +33,7 @@ Precipitation type and snowline are forecasts, not observations. Fine terrain de
 
 On the active shading layer, dry areas show neutral terrain. Slate dots mark unsupported precipitation or phase. No snowfall-depth or ground-snow prediction is provided.
 
-Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. The phase thresholds remain uncalibrated; see [METHODS.md](METHODS.md). Observed precipitation-type validation is still outstanding.
+Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. Regional phase probabilities remain uncalibrated. See [METHODS.md](METHODS.md) for the comparison design and limitations.
 
 ## Changes in 1000.1.35
 

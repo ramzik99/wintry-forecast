@@ -28,13 +28,17 @@ An entirely nonpositive column has no resolved crossing. The existing bounded do
 
 ## Precipitation type
 
-The classifier integrates positive wet-bulb area for melting and negative area beneath the lowest warm node for refreezing, in °C·m, down to actual terrain. All available heights above terrain are considered.
+Both point and map call the same terrain-clipped implementation of [Birk et al. (2021)](https://doi.org/10.1175/WAF-D-20-0118.1). Phase is conditional on precipitation. The independently displayed wet-bulb-zero height does not choose a category.
 
-Existing heuristic thresholds are 150, 500 and 1100 °C·m for melting and 800 °C·m for refreezing; the warm-node threshold is 0.2°C. Surface wet bulb also distinguishes snow, wet snow, mix and rain. These thresholds are unchanged in this release and are not a verified implementation of the published Bourgouin energy algorithm.
+1. Split linear wet-bulb segments at 0 °C. Integrate all warm portions and the cold layer below the lowest warm portion. Multiply degree-metres by 9.80665 / 273.15 for J/kg (Eq. 1). If there is no warm portion there is no refreezing energy.
+2. Compute vapour pressure from liquid dew point, referenced to ice saturation below freezing and liquid saturation above. Interpolate the 75% humidity crossings. Require a continuous moist layer deeper than 1 km. Ignore sources above more than 1.5 km of continuous dry air. Apply Eq. 2 to the coldest qualifying temperature. The ice percentage goes from zero at −7 °C to 100 at −15 °C.
+3. Apply the appendix equations for snow, pellets and liquid, including the weak-melt factor below 5 J/kg and the ice adjustment. Positive surface wet bulb assigns liquid to rain, otherwise to freezing rain. The four occurrence percentages can overlap. They must not be normalized or interpreted as local calibrated odds.
 
-Internal high/medium/low flags describe source gaps, extrapolation and proximity to thresholds. They are not calibrated probabilities. Low-confidence labels use “possible”; no numerical certainty is claimed.
+### Plugin display conventions
 
-Layer-based diagnosis is motivated by [Bourgouin (2000)](https://journals.ametsoc.org/view/journals/wefo/15/5/1520-0434_2000_015_0583_amtdpt_2_0_co_2.xml).
+The paper gives four overlapping outputs. To keep six familiar colours, display the leading signal, with ties between pellets and liquid going to pellets when they beat snow. Simultaneous rain and snow signals of at least 50% map to mix. Snow with surface wet bulb at least −0.7 °C is shown as wet snow. Other competing signals lower confidence. Freezing drizzle is grouped with freezing rain.
+
+An unresolved source layer or a moist profile cut off above −15 °C gives a low-confidence ice-origin scenario. The source probability and four percentages are withheld. This fallback can miss supercooled liquid. Profile gaps, terrain extrapolation, overlap and near-freezing temperatures affect confidence. These rules are display choices and are not fitted to Levant observations.
 
 ## Rendering
 

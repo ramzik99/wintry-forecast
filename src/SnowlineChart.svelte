@@ -91,7 +91,7 @@
       {#if tooltip}
         <div class="tooltip" style={`left:${tooltip.cssX}px;top:${tooltip.cssY}px;`}>
           <b>{tooltip.timeLabel}</b>
-          {#if tooltip.phase}<strong class={`text-${tooltip.phase.key}`}><i class={`tip-phase-dot phase-${tooltip.phase.key}`}></i>{precipitationLabel(tooltip.phase)}</strong>
+          {#if tooltip.phase}<strong title={tooltip.phase.detail} class={`text-${tooltip.phase.key}`}><i class={`tip-phase-dot phase-${tooltip.phase.key}`}></i>{precipitationLabel(tooltip.phase)}</strong>
           {:else}<strong>{tooltip.precip === null ? 'Precipitation unavailable' : tooltip.precip === 0 ? 'Dry' : 'Type unknown'}</strong>{/if}
           <div class="tip-grid">
             <span>SL <b>{tooltip.snowline === null ? '—' : formatElevation(tooltip.snowline, units)}</b></span>
@@ -104,7 +104,7 @@
 
     <div class="current-card" class:active-snow={chart.currentPhase?.key === 'snow'} class:active-wet-snow={chart.currentPhase?.key === 'wet-snow'} class:active-mix={chart.currentPhase?.key === 'mix'} class:active-rain={chart.currentPhase?.key === 'rain'} class:active-ice-pellets={chart.currentPhase?.key === 'ice-pellets'} class:active-freezing-rain={chart.currentPhase?.key === 'freezing-rain'}>
       <div class="current-type">
-        <b>{#if chart.currentPhase}<i class={`current-phase-dot phase-${chart.currentPhase.key}`}></i>{precipitationLabel(chart.currentPhase)}{:else}{chart.currentCondition}{/if}</b>
+        <b title={chart.currentPhase?.detail}>{#if chart.currentPhase}<i class={`current-phase-dot phase-${chart.currentPhase.key}`}></i>{precipitationLabel(chart.currentPhase)}{:else}{chart.currentCondition}{/if}</b>
         {#if chart.currentPosition}<strong>{chart.currentPosition}</strong>{/if}
       </div>
       <div class="metrics">
