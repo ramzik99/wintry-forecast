@@ -1,0 +1,34 @@
+name: Test Fog Forecast preview
+on:
+  push:
+    branches: [fog-forecast-visibility-preview]
+
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test and build
+        run: |
+          npm install
+          npm test
+          npm run build
+      - name: Exercise live desktop and mobile Windy
+        run: |
+          npm install --no-save playwright@1.62.1
+          npx playwright install --with-deps chromium
+          node test/windy-live.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fog-forecast-build
+          path: |
+            dist/
+            test-output/
+          if-no-files-found: ignore
