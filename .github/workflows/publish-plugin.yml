@@ -2,12 +2,30 @@ name: publish-plugin
 
 on:
   workflow_dispatch:
+  push:
+    branches: [publish-wintry-1000-1-36]
 
+permissions:
+  contents: read
 jobs:
+  check-install-links:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify existing plugin URLs
+        run: |
+          failed=0
+          for item in synoptic-atlas/1.3.3 fog-forecast/1.2.0 frost-forecast/0.1.1 weatherscope/1.0.0; do
+            url="https://windy-plugins.com/458307/windy-plugin-$item/plugin.min.js"
+            if curl -fsSL --max-time 40 --retry 3 "$url" -o /tmp/check.mjs && test -s /tmp/check.mjs && node --check /tmp/check.mjs && grep -Fq "${item%/*}" /tmp/check.mjs; then
+              echo "Verified $url"
+            else
+              echo "Failed $url"
+              failed=1
+            fi
+          done
+          exit "$failed"
   publish-plugin:
     runs-on: ubuntu-latest
-    env:
-      WINDY_API_KEY: '${{ secrets.WINDY_API_KEY }}'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -26,7 +44,16 @@ jobs:
       - name: Install and build
         run: |
           npm install
+          npm test
           npm run build
+
+      - name: Verify desktop and mobile closure on Windy before upload
+        env:
+          WINTRY_PLUGIN_VERSION: '1000.1.36'
+        run: |
+          npm install --no-save playwright@1.62.1
+          npx playwright install --with-deps chromium
+          node test/restored-1000-1-live.mjs
 
       - name: Verify packaged plugin version
         run: |
@@ -36,6 +63,9 @@ jobs:
           test "$PACKAGE_VERSION" = "$BUILT_VERSION"
 
       - name: Publish plugin
+        id: publish
+        env:
+          WINDY_API_KEY: '${{ secrets.WINDY_API_KEY }}'
         run: |
           if [ -z "$WINDY_API_KEY" ]; then
             echo "Secret WINDY_API_KEY is not configured" >&2
@@ -50,7 +80,21 @@ jobs:
           tar --exclude='*.map' -cf ../plugin.tar .
 
           echo "Publishing plugin..."
-          curl -s --fail-with-body \
+          response="$(curl -s --fail-with-body \
             -X POST 'https://node.windy.com/plugins/v1.0/upload' \
             -H "x-windy-api-key: ${WINDY_API_KEY}" \
-            -F "plugin_archive=@../plugin.tar"
+            -F "plugin_archive=@../plugin.tar")"
+          echo "$response"
+          install_url="$(jq -er '.installUrl' <<< "$response")"
+          test "$install_url" = 'https://windy-plugins.com/458307/windy-plugin-snowline-map-100m/1000.1.36/plugin.min.js'
+          echo "install_url=$install_url" >> "$GITHUB_OUTPUT"
+
+      - name: Verify published version on Windy
+        env:
+          WINTRY_PLUGIN_URL: ${{ steps.publish.outputs.install_url }}
+          WINTRY_PLUGIN_VERSION: '1000.1.36'
+        run: |
+          curl --fail --silent --show-error --retry 6 --retry-delay 5 --retry-all-errors -o /tmp/wintry-published.mjs "$WINTRY_PLUGIN_URL"
+          test -s /tmp/wintry-published.mjs
+          node --check /tmp/wintry-published.mjs
+          node test/restored-1000-1-live.mjs
