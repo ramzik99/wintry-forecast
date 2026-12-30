@@ -1,5 +1,5 @@
 import { diagnoseFog, instant, toCelsius } from './fog.mjs';
-import { diagnoseAtTerrain } from './terrainFog.mjs';
+import { forecastEstimate } from './terrainFog.mjs';
 import { UNAVAILABLE } from './fogRaster.mjs';
 import { channelAt } from './windyTileReader.mjs';
 
@@ -72,24 +72,26 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
     }
     return params;
   };
-  const [temperature, dewPoint, nativeWind] = await Promise.all([
+  const [temperature, dewPoint, nativeWind, nativeVis] = await Promise.all([
     request('temp'), request('dewpoint'),
     model.overlays.includes('wind') ? request('wind').catch(() => null) : null,
+    model.overlays.includes('visibility') ? request('visibility').catch(() => null) : null,
   ]);
   signal.throwIfAborted();
   if (!aligned(temperature, dewPoint)) throw new Error('Temperature and dew point are from different forecast frames.');
   const wind = nativeWind && aligned(temperature, nativeWind) ? nativeWind : null;
+  const visibility = nativeVis && aligned(temperature, nativeVis) ? nativeVis : null;
   const valid = instant(temperature.path), run = instant(temperature.refTime);
   const terrainFrame = terrain({ map, product: modelId, valid, run, signal }).catch(() => null);
   const pixelSize = map.getSize();
   const { cols, rows } = fogGridSize(pixelSize.x, pixelSize.y, map.getZoom());
-  const layer = params => params ? { params, zoom:getDataZoom(params, FOG_FIELD_REFERENCE_ZOOM), tiles:new Map() } : null;
-  const tLayer = layer(temperature), tdLayer = layer(dewPoint), wLayer = layer(wind);
+  const layer = params => params ? { params, zoom:getDataZoom(params, Math.min(FOG_FIELD_REFERENCE_ZOOM, map.getZoom()+1)), tiles:new Map() } : null;
+  const tLayer = layer(temperature), tdLayer = layer(dewPoint), wLayer = layer(wind), vLayer = layer(visibility);
   const classes = new Uint8Array(cols * rows).fill(UNAVAILABLE);
   const rawSamples = Array(classes.length);
   const points = Array(classes.length);
   const yieldIfNeeded = createYieldGate(signal);
-  let next = 0, available = 0, windy = 0, elevated = 0;
+  let next = 0, available = 0, adjusted = 0, visibilityCount = 0, windy = 0, elevated = 0;
 
   function locate(layer, lat, lon) {
     if (!layer) return null;
@@ -124,8 +126,9 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
       const { lat, lng } = point;
       if (Math.abs(lat) > 85 || (model.pointIsInBounds && !model.pointIsInBounds({ lat, lon: wrap(lng) }))) continue;
       const t = locate(tLayer, lat, lng), td = locate(tdLayer, lat, lng), flow = locate(wLayer, lat, lng);
-      if (t?.entry.pending || td?.entry.pending || flow?.entry.pending) {
-        await Promise.all([t?.entry.pending, td?.entry.pending, flow?.entry.pending]);
+      const vis = locate(vLayer, lat, lng);
+      if (vis?.entry.pending || t?.entry.pending || td?.entry.pending || flow?.entry.pending) {
+        await Promise.all([t?.entry.pending, td?.entry.pending, flow?.entry.pending, vis?.entry.pending]);
         signal.throwIfAborted();
       }
       const u = channel(flow, wind, 'R'), v = channel(flow, wind, 'G');
@@ -133,16 +136,18 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
       const air = toCelsius(channel(t, temperature, 'R'), 'K');
       const dew = toCelsius(channel(td, dewPoint, 'R'), 'K');
       const windSpeed = speed <= 100 ? speed : null;
-      const risk = diagnoseFog(air, dew, windSpeed);
+      const metres = channel(vis, visibility, 'R');
+      const range = Number.isFinite(metres) && metres >= 0 ? metres : null;
+      const risk = diagnoseFog(air, dew, windSpeed, range);
       if (risk) {
         points[index] = point;
-        rawSamples[index] = { temperature: air, dewPoint: dew, wind: windSpeed, risk };
+        rawSamples[index] = { temperature: air, dewPoint: dew, wind: windSpeed, visibility: range, risk };
       }
     }
   }));
   const offsetAt = await terrainFrame;
   signal.throwIfAborted();
-  for (let i = 0; offsetAt && i < rawSamples.length; i++) {
+  for (let i = 0; i < rawSamples.length; i++) {
     if ((i & 127) === 0) {
       const pause = yieldIfNeeded();
       if (pause) await pause;
@@ -150,14 +155,16 @@ export async function loadFogGrid({ map, models, modelId, timestamp, createParam
     const sample = rawSamples[i];
     if (!sample) continue;
     const { lat, lng } = points[i];
-    const offset = offsetAt((i % cols + 0.5) / cols, (Math.floor(i / cols) + 0.5) / rows, lat, lng);
-    const estimate = diagnoseAtTerrain(sample, offset);
+    const offset = offsetAt?.((i % cols + 0.5) / cols, (Math.floor(i / cols) + 0.5) / rows, lat, lng);
+    const estimate = forecastEstimate(sample, offset);
     if (!estimate) continue;
     const risk = estimate.risk;
     available++;
+    if (estimate.adjusted) adjusted++;
+    if (sample.visibility !== null) visibilityCount++;
     if (risk.hasWind) windy++;
     if (risk.level) elevated++;
     classes[i] = risk.level;
   }
-  return { classes, rows, cols, available, windy, elevated, valid, run, viewport: pixelSize };
+  return { classes, rows, cols, available, adjusted, visibilityCount, windy, elevated, valid, run, viewport: pixelSize };
 }

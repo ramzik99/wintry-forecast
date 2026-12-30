@@ -6,10 +6,10 @@ import { renderFogRaster, UNAVAILABLE } from '../src/fogRaster.mjs';
 import { loadFogGrid, fogGridSize, MAX_FOG_SAMPLES } from '../src/fogMap.mjs';
 
 test('fog likelihood uses the surface spread and wind without treating missing data as dry', () => {
-  assert.deepEqual(diagnoseFog(8, 7.5, 5), { spread: 0.5, level: 2, hasWind: true });
+  assert.deepEqual(diagnoseFog(8, 7.5, 5), { spread: 0.5, level: 1, hasWind: true });
   assert.equal(diagnoseFog(8, 7.5, 7).level, 1);
   assert.equal(diagnoseFog(8, 7.5, null).level, 1);
-  assert.equal(diagnoseFog(8, 7.5, 10).level, 0);
+  assert.equal(diagnoseFog(8, 7.5, 10).level, 1);
   assert.equal(diagnoseFog(8, 6, 1).level, 0);
   assert.equal(diagnoseFog(8, 9, 1), null);
   assert.equal(diagnoseFog(8, null, 1), null);
@@ -65,7 +65,7 @@ test('map grid collocates native fields and uses both wind components', async ()
   assert.equal(grid.elevated, 144);
   assert.deepEqual(calls.sort(), ['dewpoint','temp','wind']);
   assert.equal(grid.valid, valid);
-  assert.equal(grid.classes[0], 2);
+  assert.equal(grid.classes[0], 1);
   options.models.ecmwf.overlays.pop();
   const weak = await loadFogGrid(options);
   assert.equal(weak.windy, 0);
@@ -95,7 +95,7 @@ test('terrain offsets use an inversion and leave the source sample alone', () =>
   assert.equal(estimate.temperature, 6);
   assert.equal(estimate.dewPoint, 5.2);
   assert.equal(estimate.risk.level, 1);
-  assert.equal(raw.risk.level, 2);
+  assert.equal(raw.risk.level, 1);
   assert.equal(raw.temperature, 5);
   assert.equal(terrainOffset(raw, 800), null);
   assert.equal(terrainOffset(raw, 1400), null);
@@ -106,18 +106,23 @@ test('terrain offsets use an inversion and leave the source sample alone', () =>
   assert.equal(blendedOffset([raw,null,null,raw], 0.5, 0.5, 2, 1100), null);
 });
 
-test('terrain-only classification distinguishes unsupported cells from low likelihood', async () => {
+test('terrain fallback preserves valid surface cells and identifies missing weather', async () => {
   const complete = await loadFogGrid(fixture());
   const adjusted = await loadFogGrid({ ...fixture(), terrain:async()=>x=>x < 0.4
     ? {temperature:2,dewPoint:0}
     : x < 0.6 ? {temperature:0,dewPoint:0} : null });
-  assert.equal(adjusted.available, 84);
-  assert.equal(adjusted.elevated, 24);
+  assert.equal(adjusted.available, 144);
+  assert.equal(adjusted.adjusted, 84);
+  assert.equal(adjusted.elevated, 84);
   assert.equal(complete.elevated, 144);
-  assert.deepEqual([...adjusted.classes.slice(0,12)], [0,0,0,0,0,2,2,UNAVAILABLE,UNAVAILABLE,UNAVAILABLE,UNAVAILABLE,UNAVAILABLE]);
+  assert.deepEqual([...adjusted.classes.slice(0,12)], [0,0,0,0,0,1,1,1,1,1,1,1]);
   const missing = await loadFogGrid({...fixture(), terrain:async()=>null});
-  assert.equal(missing.available, 0);
-  assert.ok(missing.classes.every(value=>value === UNAVAILABLE));
+  assert.equal(missing.available, 144);
+  assert.equal(missing.adjusted, 0);
+  assert.deepEqual(missing.classes, complete.classes);
+  const absent = await loadFogGrid({...fixture(),reader:{get:async()=>null}});
+  assert.equal(absent.available, 0);
+  assert.ok(absent.classes.every(value=>value === UNAVAILABLE));
 });
 
 test('forecast raster keeps categorical edges and confines stippling to missing cells', () => {
@@ -178,5 +183,33 @@ test('zoom changes screen detail without changing the weather tile sampling reso
   assert.ok(detailed.cols > wide.cols);
   assert.equal(renderZooms.length, 6);
   assert.equal(new Set(renderZooms).size, 1);
-  assert.ok(wide.classes.every(value=>value===2) && detailed.classes.every(value=>value===2));
+  assert.ok(wide.classes.every(value=>value===1) && detailed.classes.every(value=>value===1));
+});
+
+test('low visibility needs near saturation, and wind does not exclude upslope fog', () => {
+  assert.equal(diagnoseFog(8,7,14,999).level,2);
+  assert.equal(diagnoseFog(8,7,2,1000).level,1);
+  assert.equal(diagnoseFog(8,3,1,100).level,0);
+  assert.equal(diagnoseFog(8,8,14,null).level,1);
+  assert.equal(diagnoseFog(8,8,1,-1).level,1);
+  assert.equal(diagnoseFog(8,8,1,0).level,2);
+  assert.equal(diagnoseFog(8,6.8,10,900).level,1);
+  assert.equal(diagnoseFog(8,7,null,null).level,0);
+});
+
+test('visibility must match the forecast frame, and remains optional', async () => {
+  const opts = fixture();
+  opts.models.ecmwf.overlays.push('visibility');
+  const create = opts.createParams;
+  const grid = await loadFogGrid(opts);
+  assert.equal(grid.visibilityCount,grid.available);
+  assert.equal(grid.classes[0],2);
+  for (const change of [{path:'2026120501'}, {refTime:valid-HOUR}]) {
+    opts.createParams = async (field, input) => ({...await create(field,input), ...(field==='visibility' ? change : {})});
+    const result = await loadFogGrid(opts);
+    assert.equal(result.visibilityCount,0);
+    assert.equal(result.classes[0],1);
+  }
+  opts.createParams = (field,input) => field==='visibility' ? Promise.reject(Error('missing')) : create(field,input);
+  assert.equal((await loadFogGrid(opts)).classes[0],1);
 });

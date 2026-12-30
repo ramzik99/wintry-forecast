@@ -24,7 +24,7 @@ try {
         const model = W.products.ecmwf;
         const point = await W.fetch.getMeteogramForecastData('ecmwf',{lat:52.08,lon:5.14,step:1});
         const fields = Object.keys(point?.data?.data ?? {});
-        const params = await Promise.all(['temp','dewpoint','wind'].map(async overlay => {
+        const params = await Promise.all(['temp','dewpoint','wind', 'visibility'].filter(key=>model.overlays.includes(key)).map(async overlay => {
           const {product,level,path,refTime} = await W.renderUtils.createFullRenderingParams(overlay,{product:'ecmwf',overlay,level:'surface'},time);
           return {overlay,product,level,path,refTime};
         }));
@@ -41,8 +41,12 @@ try {
       await page.getByRole('region', {name:'Fog Forecast'}).waitFor({timeout:45_000});
       await page.getByTestId('fog-zoom-hint').waitFor();
       const canvas = page.locator('canvas[data-fog-forecast-map]');
-      assert.equal(await canvas.isVisible(), false, 'Overview cannot display a model-surface substitute');
-      assert.equal(await page.locator('.fog-key').count(), 0, 'Legend must not imply active shading at overview zoom');
+      await page.getByTestId('fog-map-ready').waitFor({timeout:35000});
+      assert.ok(await canvas.isVisible());
+      assert.equal(Number(await canvas.getAttribute('data-terrain-samples')),0);
+      assert.ok(Number(await canvas.getAttribute('data-available-samples'))>0);
+      assert.match(await page.getByTestId('fog-source').innerText(),/^Model surface/);
+      assert.equal(await page.locator('.fog-key').count(),1);
       const zoomButton = page.getByRole('button', {name:'Zoom in', exact:true}).and(page.locator('.zoom-hint button'));
       if (mobile) assert.ok((await zoomButton.boundingBox()).height >= 44);
       await zoomButton.click();
@@ -50,7 +54,7 @@ try {
       await page.evaluate(()=>W.map.map.setView([32.021,35.791],9,{animate:false}));
       await page.waitForFunction(() => document.querySelector('[data-testid="fog-map-ready"]') || document.querySelector('.fog-panel .warning'), null, {timeout:45_000});
       assert.equal(await page.getByTestId('fog-map-ready').count(),1,await page.locator('.fog-panel').innerText());
-      if (!Number(await canvas.getAttribute('data-terrain-samples'))) {
+      if (!Number(await canvas.getAttribute('data-available-samples'))) {
         assert.equal(await canvas.isVisible(), false, 'An unavailable viewport must not paint over Windy');
         await page.evaluate(()=>W.map.map.setView([46.56,12.10],9,{animate:false}));
         await page.getByTestId('fog-map-ready').waitFor({timeout:45_000});
@@ -73,10 +77,11 @@ try {
       assert.ok(density.width / density.cols <= 6 && density.height / density.rows <= 6,
         'The detailed map should sample at least every six CSS pixels on desktop and mobile');
 
-      const covered = Number(await canvas.getAttribute('data-terrain-samples'));
+      console.log('Fuheis samples', await canvas.evaluate(el=>({...el.dataset})));
+      const covered = Number(await canvas.getAttribute('data-available-samples'));
       assert.equal(await page.getByText('No estimate',{exact:true}).count(), covered < density.cols * density.rows ? 1 : 0);
       assert.match(await page.getByTestId('fog-map-ready').innerText(), /Valid/);
-      assert.ok(Number(await canvas.getAttribute('data-terrain-samples')) > 0);
+      assert.ok(Number(await canvas.getAttribute('data-available-samples')) > 0);
       assert.ok(Number(await canvas.getAttribute('data-wind-samples')) > 0, 'ECMWF map data must include wind samples');
       const key = await page.locator('.fog-key').evaluate(el => ({
         background: getComputedStyle(el).backgroundColor,
@@ -92,10 +97,10 @@ try {
       if (await page.getByTestId('fog-point-ready').count()) {
         assert.deepEqual(await values.locator('dt').allTextContents(), ['Temperature','Dew point','T − Td']);
         for (const value of await values.locator('dd').allTextContents()) assert.match(value, /^-?[\d.]+ °C$/);
-        assert.equal(await panel.getByTestId('fog-terrain-point').innerText(),'Terrain-adjusted forecast');
+        assert.match(await panel.getByTestId('fog-terrain-point').innerText(),/^(Terrain-adjusted|Model surface) forecast$/);
       } else {
-        assert.equal(await values.count(),0, 'Unsupported terrain must not show model-surface values');
-        assert.match(await pointStatus.innerText(), /Terrain-adjusted forecast unavailable/);
+        assert.equal(await values.count(),0, 'Missing surface data must not show estimates');
+        assert.match(await pointStatus.innerText(), /Surface data unavailable/);
       }
       assert.equal(await panel.getByRole('table').count(),0);
       assert.equal(await panel.getByRole('checkbox').count(),0);
@@ -129,7 +134,7 @@ try {
         }, zoom, {timeout:30_000});
         assert.equal(await page.evaluate(() => W.store.get('timestamp')), lockedTime);
         assert.equal(await page.getByTestId('fog-map-ready').count(), 1);
-        const count = Number(await canvas.getAttribute('data-terrain-samples'));
+        const count = Number(await canvas.getAttribute('data-available-samples'));
         assert.equal(await canvas.isVisible(), count > 0, 'A wholly unavailable frame must not shade the basemap');
         await page.screenshot({path:'test-output/fog-'+device+'-zoom-'+zoom+'.png'});
       }

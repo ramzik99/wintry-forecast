@@ -52,7 +52,7 @@ export function diagnoseAtTerrain(raw, adjustment) {
   const temperature = raw.temperature + adjustment.temperature;
   // Enforce saturation on the derived values only. The Windy inputs remain separate.
   const dewPoint = Math.min(temperature, raw.dewPoint + adjustment.dewPoint);
-  const risk = diagnoseFog(temperature, dewPoint, raw.wind);
+  const risk = diagnoseFog(temperature, dewPoint, raw.wind, raw.visibility);
   return risk ? { ...raw, temperature, dewPoint, risk } : null;
 }
 
@@ -89,4 +89,10 @@ export function createBlendedOffset(columns, side) {
 
 export function blendedOffset(columns, x, y, side, elevation) {
   return createBlendedOffset(columns, side)(x, y, elevation);
+}
+
+export function forecastEstimate(raw, offset) {
+  if (!raw?.risk) return null;
+  const adjusted = diagnoseAtTerrain(raw, offset);
+  return adjusted ? { ...adjusted, adjusted: true } : { ...raw, adjusted: false };
 }

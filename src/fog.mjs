@@ -12,14 +12,15 @@ export function toCelsius(value, unit) {
   return celsius >= -95 && celsius <= 65 ? celsius : null;
 }
 
-// Approximate screening thresholds. Near saturation supports fog, while stronger
-// wind reduces the inferred likelihood. Missing wind cannot yield the highest tier.
-export function diagnoseFog(temperature, dewPoint, wind) {
+// Visibility alone includes dust and precipitation. Require moisture as well.
+// Tight saturation can occur in windy upslope and marine flow.
+export function diagnoseFog(temperature, dewPoint, wind, visibility = null) {
   if (!Number.isFinite(temperature) || !Number.isFinite(dewPoint) || dewPoint > temperature + 0.4) return null;
   const spread = Math.max(0, temperature - dewPoint);
   const hasWind = Number.isFinite(wind) && wind >= 0;
-  const level = spread <= 0.5 && hasWind && wind <= 5 ? 2
-    : spread <= 1.5 && (!hasWind || wind <= 9) ? 1 : 0;
+  const poorVisibility = Number.isFinite(visibility) && visibility >= 0 && visibility < 1000;
+  const possible = spread <= 0.5 || (spread <= 1.5 && (poorVisibility || (hasWind && wind <= 5)));
+  const level = poorVisibility && spread <= 1 ? 2 : possible ? 1 : 0;
   return { spread, level, hasWind };
 }
 
@@ -55,7 +56,9 @@ export function pointForecast(response) {
     const u = value('wind_u-surface', i);
     const v = value('wind_v-surface', i);
     const wind = Number.isFinite(u) && Number.isFinite(v) ? Math.hypot(u, v) : null;
-    const rawVisibility = value('visibility-surface', i);
+    const vis = value('visibility-surface', i);
+    const unit = String(data.units?.['visibility-surface'] ?? 'm').toLowerCase();
+    const rawVisibility = !Number.isFinite(vis) ? null : unit === 'km' ? vis * 1000 : unit === 'm' ? vis : null;
     const visibility = Number.isFinite(rawVisibility) && rawVisibility >= 0 ? rawVisibility : null;
     const surfaceHeight = Number.isFinite(reportedElevation) ? reportedElevation : value('gh-surface', i);
     const modelElevation = Number.isFinite(surfaceHeight) && surfaceHeight >= -500 && surfaceHeight <= 9000 ? surfaceHeight : null;
@@ -64,7 +67,7 @@ export function pointForecast(response) {
       temperature: toCelsius(value('temp-' + level, i), data.units?.['temp-' + level]),
       dewPoint: toCelsius(value('dewpoint-' + level, i), data.units?.['dewpoint-' + level]),
     }));
-    rows.push({ time, temperature, dewPoint, wind, visibility, modelElevation, levels, risk: diagnoseFog(temperature, dewPoint, wind) });
+    rows.push({ time, temperature, dewPoint, wind, visibility, modelElevation, levels, risk: diagnoseFog(temperature, dewPoint, wind, visibility) });
   }
   return { rows, runTime };
 }

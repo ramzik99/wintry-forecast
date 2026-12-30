@@ -1,15 +1,13 @@
-# Fog Forecast for Windy
+# Fog Forecast 1.2.0
 
-Fog likelihood follows the model and time that you select in Windy. The map highlights elevated and high likelihood. Select a map location for the temperature, dew point, spread, wind, and available model visibility. The point table lists native forecast steps for the next 24 hours from the selected forecast step.
+Open the plugin to see the selected Windy model and forecast time. Tap the map for the next 24 hours. Wind and visibility stay at model resolution.
 
-The diagnosis uses the model's near-surface temperature and dew point spread and near-surface wind. High requires a spread at or below 0.5 °C and wind at or below 5 m/s. Elevated covers a spread at or below 1.5 °C with wind at or below 9 m/s or unavailable wind. These are uncalibrated screening thresholds. The map does not distinguish fog formation mechanisms. Low visibility can also result from other phenomena, and valley and coastal fog can fall below the model grid scale.
+- **High** requires model visibility below 1 km and a temperature minus dew point spread of at most 1 °C.
+- **Elevated** covers the remaining cases with a spread at most 0.5 °C in any wind, or at most 1.5 °C with wind at most 5 m/s or visibility below 1 km.
+- **Low** means neither screen was met. Missing temperature or dew point gives no estimate. Missing visibility prevents High. Missing wind cannot qualify as light wind.
 
-Fog shading starts automatically when you open the plugin. Clear areas inside the displayed forecast indicate low likelihood. Faint neutral dots distinguish unavailable terrain-adjusted guidance from low likelihood. A fully unavailable view shows a message without drawing over the map. Forecast category edges are rendered without blending. The map samples roughly every four screen pixels on phones or at zoom 8, and three pixels closer in on larger screens, bounded to 60,000 cells per frame. Decoded tiles are reused across samples and sampling yields to map interactions. The sharper terrain-adjusted display does not increase native weather-model resolution. Shading appears at zoom 8 and closer, where terrain-adjusted forecasts are available. Use **Zoom in** if the map is too far out. The map key appears only when there is a forecast frame, and it distinguishes low likelihood from missing estimates. Minimize the panel to see more of the map without hiding the shading.
+These are uncalibrated screening rules. Near-saturation does not establish the presence of fog droplets. Rain, snow and dust can also reduce visibility. Strong winds can transport fog or lift moist air over hills. Local cold pools and shallow fog can be missed.
 
-Run `npm install`, `npm test`, and `npm run build`.
+At overview zoom the map uses model surface data. From zoom 8 it adjusts temperature and dew point where profiles from the matching run and time bracket local terrain within 700 m above model ground. Below model terrain or with insufficient support it retains model surface values. The map reports mixed coverage and the point table marks model surface estimates with an asterisk. The map uses Terrarium elevations and blended profiles. Point forecasts use Windy elevations when available and a local model profile, so small differences are expected.
 
-## Actual terrain
-
-Terrain adjustment runs automatically where supported. At map zoom 8 and closer, the overlay uses the same Terrarium elevation source as Wintry Forecast at a fixed map sampling resolution and blends geographically anchored Windy profiles from the same model run and valid time. Zooming changes screen detail, not the source resolutions or terrain profile anchors; subpixel boundary differences and changes in available coverage are still possible. At a selected point, the elevation is from Windy's elevation lookup. The model surface and valid above-ground profile levels bracket the derived estimate. Below model ground, across unsupported profile gaps, or for elevation differences over 700 m, the terrain estimate is unavailable. Wind and visibility stay at the model values, and the point forecast displays terrain-adjusted likelihood wherever supported.
-
-This correction accounts for resolved vertical temperature and moisture gradients. It does not explicitly model subgrid cold pools, surface moisture, or fog microphysics.
+Run npm install, npm test and npm run build. The live test uses Playwright Chromium and node test/windy-live.mjs.
