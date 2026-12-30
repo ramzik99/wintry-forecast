@@ -2,6 +2,7 @@ name: Check Wintry phase
 on:
   push:
     branches: [wintry-modified-bourgouin]
+    paths-ignore: ['**/*.md', '.github/workflows/phase-validation.yml']
 permissions:
   contents: read
 jobs:

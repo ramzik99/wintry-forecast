@@ -46,10 +46,45 @@ Profiles and precipitation are interpolated before diagnosis; categorical type c
 
 Windy’s interface and labels remain above the overlay.
 
-## Validation status
+## Historical station comparison
 
-Unit and browser tests check implementation, data coverage and visible behavior. Synthetic rain, snow, melting/refreezing and terrain-boundary tests are physical sanity checks, not independent forecast-skill evidence.
+This is a test of **phase given reported precipitation**. It does not verify the precipitation mask, timing, totals, accumulation or the 144-hour range.
 
-No verified observational skill score or calibrated uncertainty is available. A defensible evaluation needs forecasts archived before their valid times, time-matched reports of falling precipitation, station elevations, and event/site holdouts. Assess rain, snow, mixed and freezing types separately across lead times, comparing against raw ECMWF/Windy. Webcams can support visible falling phase when time and location are established; snow already on a slope cannot verify present falling type or depth.
+Stations are Amman–Marka (OJAM), Queen Alia (OJAI), Beirut (OLBA), Damascus (OSDI) and Ben Gurion (LLBG). Station coordinates and elevation come from [NOAA Global Hourly](https://registry.opendata.aws/noaa-isd/). Parse the present weather in FM-15/16 reports and exclude forecast and remarks groups. Use the nearest report within 15 minutes of each UTC hour, once per station. Group drizzle with rain, freezing drizzle with freezing rain, and wet snow with snow. Keep mixed codes as sets. Unsupported phenomena and dry hours are outside this comparison.
 
-Do not tune thresholds on the same cases used to report validation skill.
+[Open-Meteo Historical Forecast](https://open-meteo.com/en/docs/historical-forecast-api) supplies temperature, dew point and geopotential height. Its archive stitches short leads. These are different inputs from Windy's operational profiles. The study uses the same usable levels, wet-bulb solver and station terrain for both algorithms. At least five complete levels are required, with the top at or above 500 hPa and the bottom no more than 200 m above the station. The windows are 15–31 January 2022 (best match), 1–12 February 2023 (GFS Global), and January–February 2025 (ECMWF IFS 0.25°). Model effects cannot be separated from differences between these periods.
+
+**Exact** means identical phase sets after grouping. **Snow CSI** counts any snow, including mixtures, as hits divided by hits plus misses plus false alarms. Adjacent hourly reports in one storm are correlated. Report counts are not independent events. No threshold fitting was performed on these pairs.
+
+Reproduce from a full clone with Node 24 and Python 3:
+
+```sh
+mkdir -p phase-results
+git show bda8298e4fe2f1f612f96563ec6718dc9240ab17:src/precipType.ts > phase-results/baseline.ts
+python scripts/levant-phase.py
+node scripts/score-phase.mjs
+```
+
+Inspect retrieval messages for failed site windows before comparing results. The scripts write paired profiles, row classifications and grouped metrics to phase-results. Data attribution: NOAA NCEI, Open-Meteo (CC BY 4.0), ECMWF and NOAA GFS.
+
+### Results from the December 2026 comparison
+
+[Run and data archive](https://github.com/ramzik99/wintry-forecast/actions/runs/52711771292) · [Tested preview](https://github.com/ramzik99/wintry-forecast/actions/runs/52712093549)
+
+Each arrow runs from 1000.1.35 to the revised classifier. Station and model rows are two breakdowns of the same sample. Unresolved ice counts are for the revised classifier only.
+
+| Sample | Hours | Unresolved ice | Exact | Snow hits | Snow misses | Snow false alarms |
+|---|---:|---:|---:|---:|---:|---:|
+| all | 1050 | 58 | 991 → 1014 | 21 → 20 | 0 → 1 | 39 → 16 |
+| OJAM | 275 | 24 | 238 → 253 | 17 → 16 | 0 → 1 | 21 → 6 |
+| best_match | 400 | 1 | 355 → 370 | 18 → 18 | 0 → 0 | 28 → 13 |
+| OJAI | 185 | 7 | 170 → 174 | 4 → 4 | 0 → 0 | 11 → 7 |
+| OLBA | 368 | 23 | 365 → 368 | 0 → 0 | 0 → 0 | 3 → 0 |
+| OSDI | 30 | 2 | 26 → 27 | 0 → 0 | 0 → 0 | 4 → 3 |
+| LLBG | 192 | 2 | 192 → 192 | 0 → 0 | 0 → 0 | 0 → 0 |
+| gfs_global | 323 | 13 | 315 → 317 | 1 → 0 | 0 → 1 | 6 → 3 |
+| ecmwf_ifs025 | 327 | 44 | 321 → 327 | 2 → 2 | 0 → 0 | 5 → 0 |
+
+Exact agreement rose from 94.4% to 96.6%. Snow CSI rose from 0.350 to 0.541, with one additional miss at Amman–Marka. The 58 unresolved ice cases include the low-confidence ice-origin fallback. Damascus had only 22 matched reporting hours before wet filtering in the 2025 window.
+
+The 1,050 classified hours included 1,023 rain or drizzle, 19 snow, two mixed rain and snow, three ice pellets and three freezing rain or drizzle. A rain-only forecast would therefore reach 97.4% exact agreement but miss all snow. There is too little evidence to claim improved freezing-rain or pellet skill. The ECMWF subset had only two snow-positive hours. Validate on independent storms and archived Windy runs across lead times before operational use.

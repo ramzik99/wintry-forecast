@@ -33,7 +33,7 @@ Precipitation type and snowline are forecasts, not observations. Fine terrain de
 
 On the active shading layer, dry areas show neutral terrain. Slate dots mark unsupported precipitation or phase. No snowfall-depth or ground-snow prediction is provided.
 
-Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. Regional phase probabilities remain uncalibrated. See [METHODS.md](METHODS.md) for the comparison design and limitations.
+Automated tests cover calculations, time coverage, missing data, raster opacity, terrain composition and desktop/mobile use. They do **not** establish forecast skill. In 1,050 historical wet station-hours, snow false alarms fell from 39 to 16, with one extra miss. Only 21 reports included snow. Regional phase probabilities remain uncalibrated. See [METHODS.md](METHODS.md) for the comparison design and limitations.
 
 ## Changes in 1000.1.35
 
