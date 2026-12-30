@@ -1,0 +1,32 @@
+name: Extract Wintry preview screenshots
+on:
+  push:
+    branches: [wintry-preview-screenshots-1000.1.36]
+    paths: ['.github/workflows/preview-screenshots.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: wintry-preview
+          run-id: 52712093549
+          github-token: ${{ github.token }}
+          path: /tmp/preview
+      - name: Extract four test images to the separate preview branch
+        run: |
+          mkdir -p screenshots
+          for view in forecast sounding; do
+            for device in desktop mobile; do
+              img="$view-$device.png"
+              cp "/tmp/preview/test-output/restored-$img" "screenshots/$img"
+              file "screenshots/$img" | grep 'PNG image data'
+              git add -f "screenshots/$img"
+            done
+          done
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Show the four original 1000.1.36 Windy test screenshots'
+          git push origin HEAD:refs/heads/wintry-preview-screenshots-1000.1.36
