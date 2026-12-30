@@ -1,0 +1,34 @@
+name: Check Wintry phase
+on:
+  push:
+    branches: [wintry-modified-bourgouin]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check historical data coverage
+        run: |
+          ls test
+          grep -nE 'terrainPrecipitationType|meltingDegree|Bourgouin|1000.1.35' test/*.mjs | cut -c1-170 | head -60
+          python - <<'PY'
+          import urllib.request as u
+          for url in [
+            'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?station=OJAM&station=OJAI&station=OLBA&station=OSDI&data=tmpc&data=wxcodes&year1=2023&month1=2&day1=5&year2=2023&month2=2&day2=10&tz=Etc%2FUTC&format=onlycomma&latlon=yes&elev=yes',
+            'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=31.97&longitude=35.99&start_date=2023-02-05&end_date=2023-02-08&hourly=temperature_925hPa,dew_point_925hPa,geopotential_height_925hPa&models=ecmwf_ifs025',
+            'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=31.97&longitude=35.99&start_date=2022-01-26&end_date=2022-01-27&hourly=temperature_925hPa,dew_point_925hPa,geopotential_height_925hPa',
+            'https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20220126/12/atmos/gfs.t12z.pgrb2.0p25.f006.idx',
+            'https://www.ncei.noaa.gov/data/global-hourly/access/2022/40270099999.csv']:
+            try:
+              b=u.urlopen(url,timeout=25).read().decode()
+              print(url[:62],len(b),b[:230],b[-130:],b.count('SN'))
+            except Exception as e: print(url[:70],e,getattr(e,'read',lambda: b'')()[:160])
+          PY
